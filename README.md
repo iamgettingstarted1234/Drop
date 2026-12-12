@@ -9,75 +9,36 @@ I made it for fun in about 3-4 hours.
 
 ## get it
 
-1. Download `Drop-x.y.z.dmg` from [releases](https://github.com/iamgettingstarted1234/Drop/releases/latest).
-2. Open it and drag **Drop** onto **Applications**.
-3. Double-click Drop in Applications.
+Grab the `.dmg` from [releases](https://github.com/iamgettingstarted1234/Drop/releases), drag Drop to Applications and open it.
 
-**macOS says Apple can't check it / it isn't allowed to open.** This is expected and you need to do this once. The app isn't notarized (that needs a paid Apple developer account, which this little project doesn't have), so macOS blocks it the first time. To let it through:
+macOS will block it the first time and say something about not being able to check it. That's because I haven't paid Apple for notarization, not because anything's wrong with it. Here's how to get past it, you only do this once:
 
-1. In the warning, click **Done**. Not "Move to Trash".
-2. Open **System Settings > Privacy & Security** and scroll down. You'll see a line saying Drop was blocked. Click **Open Anyway**.
-3. Confirm with your password or Touch ID, then click **Open Anyway** once more.
+- click Done on the popup (not Move to Trash)
+- go to System Settings > Privacy & Security, scroll down, there's a line about Drop, hit Open Anyway
+- put in your password, Open Anyway again
 
-From then on it opens like any other app. Right-click > Open no longer works for this on macOS 15+, so don't bother with it. If you're comfortable in the terminal, this does the same thing in one go:
+Right-click > Open used to work for this but doesn't on newer macOS. If you'd rather use the terminal:
 
-```sh
+```
 xattr -dr com.apple.quarantine /Applications/Drop.app
 ```
 
-**I want video and audio too.** Those go through ffmpeg. Install it once and reopen Drop:
+Video and audio need ffmpeg: `brew install ffmpeg`. Images, pdfs and docs work without it. Needs macOS 14+.
 
-```sh
-brew install ffmpeg
-```
+## using it
 
-Images, pdfs, documents and archives work without it. Needs macOS 14+.
+Drag a file onto the circle and let go on what you want. If you let go on the circle itself the options stay open and you can just click one. The original file is never changed.
 
-## use it
-
-The first time it opens, a small welcome window shows you around. After that it lives in the menu bar and in the corner of your screen.
-
-**Drag a file to the circle.** Start dragging any file and the corner lights up. Move onto the circle, the options fan out, let go on the one you want. The result lands next to the original, e.g. `photo-100kb.jpg`. The original is never touched. Click the circle afterwards to see the new file in Finder.
-
-**I'm not sure which one I want.** Let go on the circle itself. The options stay open, hover them to read what each does, then click one.
-
-**The circle is in my way.** Drag it to another corner, it snaps there and stays. To hide it, click the menu bar icon and hit the eye button, or right-click the circle > Hide Circle.
-
-**I don't like dragging.** Click the menu bar icon, click the drop area and pick your files. You can also drop files onto the menu bar icon, or right-click a file in Finder > Open With > Drop.
-
-**I live in the terminal.** Same engine, as a CLI:
-
-```sh
-drop actions photo.heic              # what can this file become?
-drop run image.under-100kb *.heic    # every heic, under 100 KB
-drop run pdf.combine a.pdf b.pdf
-drop doctor                          # which tools did it find?
-```
-
-It ships inside the app at `/Applications/Drop.app/Contents/Resources/bin/drop`, or use `swift run drop ...` from a checkout.
+If the circle's in the way, drag it to another corner, or hide it from the eye button in the menu bar. You can also skip the circle entirely and drop files on the menu bar icon, or click it to pick files.
 
 ## how it works
 
-Everything runs locally, nothing goes over the network. Each file type maps to a list of actions (`Sources/DropCore/Model/ActionCatalog.swift`), and each action goes to an engine that wraps whatever macOS already has: ImageIO for images, PDFKit for pdfs, ffmpeg for video/audio. The fan UI is SwiftUI, and the CLI sits on the same core.
+Everything runs locally. Each file type maps to a list of actions (`Sources/DropCore/Model/ActionCatalog.swift`), and each action goes to an engine that wraps whatever macOS already has: ImageIO for images, PDFKit for pdfs, ffmpeg for video/audio. The fan UI is SwiftUI, and there's a CLI on top of the same core:
 
-To build it yourself:
-
-```sh
-scripts/build-app.sh --install    # builds Drop.app into /Applications
-swift test
+```
+swift run drop run image.under-100kb photo.heic
 ```
 
-## troubleshooting
+To build it yourself: `scripts/build-app.sh --install`.
 
-**Nothing happens when I drag.** Check the circle isn't hidden (menu bar icon > eye button). Let go on the circle or an option; anywhere else does nothing. Quitting and reopening Drop fixes most odd states.
-
-**No video or audio options.** ffmpeg isn't installed, or Drop can't find it. `brew install ffmpeg`, reopen Drop, and `drop doctor` will tell you what it sees.
-
-The longer walkthrough is in [docs/GUIDE.md](docs/GUIDE.md).
-
-## todos
-
-- Notarize it so the first-open warning goes away
-- Let the circle sit anywhere along an edge, not just in corners
-
-MIT
+MIT.
