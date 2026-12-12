@@ -7,21 +7,33 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: macos-15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Install ffmpeg and cwebp (tests only)
         run: brew install ffmpeg webp
       - name: Test
-        run: swift test
+        run: swift test --parallel
+      - name: Release build, warnings as errors
+        run: swift build -c release -Xswiftc -warnings-as-errors
       - name: Build DMG
         run: scripts/make-dmg.sh "${GITHUB_REF_NAME#v}"
+      - name: Checksum
+        run: cd build && shasum -a 256 Ringdrop-*.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: build/Ringdrop-*.dmg
+          files: |
+            build/Ringdrop-*.dmg
+            build/SHA256SUMS.txt
+          generate_release_notes: true
           body: |
             ## Install
             1. Download the `.dmg` below and open it.

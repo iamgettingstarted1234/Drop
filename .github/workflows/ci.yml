@@ -2,27 +2,90 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  build:
+    name: Build (no warnings allowed)
     runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: build-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ hashFiles('Sources/**') }}
+          restore-keys: build-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+      - name: Swift version
+        run: swift --version
+      - name: Release build, warnings as errors
+        run: swift build -c release -Xswiftc -warnings-as-errors
+
+  test:
+    name: Tests with ffmpeg and cwebp
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: test-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ hashFiles('Sources/**', 'Tests/**') }}
+          restore-keys: test-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
       - name: Install ffmpeg and cwebp
         run: brew install ffmpeg webp
-      - name: Show tools
+      - name: Show detected tools
         run: swift run ringdrop doctor
-      - name: Test
-        run: swift test
-      - name: Build the app bundle
-        run: scripts/build-app.sh
-      - uses: actions/upload-artifact@v4
+      - name: Run every test
+        run: |
+          mkdir -p build
+          swift test --parallel --xunit-output build/tests.xml
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: Ringdrop.app
-          path: build/Ringdrop.app
+          name: test-report
+          path: build/tests*.xml
+          if-no-files-found: ignore
+
+  test-bare:
+    name: Tests on a bare Mac (no ffmpeg)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make sure no ffmpeg or cwebp is on PATH
+        run: |
+          brew uninstall --ignore-dependencies ffmpeg webp 2>/dev/null || true
+          ! command -v ffmpeg && ! command -v cwebp
+      - name: Run every test (media tests skip themselves)
+        run: swift test --parallel
+
+  package:
+    name: App bundle and DMG
+    needs: [build, test, test-bare]
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
       - name: Build the DMG
-        run: scripts/make-dmg.sh
+        run: scripts/make-dmg.sh "0.0.0-ci.${{ github.run_number }}"
+      - name: Check the DMG mounts and the app is signed
+        run: |
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" build/Ringdrop-*.dmg
+          test -L "$mnt/Applications"
+          codesign -v --deep --strict "$mnt/Ringdrop.app"
+          hdiutil detach "$mnt"
       - uses: actions/upload-artifact@v4
         with:
           name: Ringdrop-dmg
