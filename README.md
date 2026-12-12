@@ -1,7 +1,7 @@
 
 # drop
 
-![drop](docs/drop.png)
+![drop](docs/assets/drop.png)
 
 A little circle that sits in the corner of your Mac. Drag a file onto it, a fan of options pops out (jpg, under 1 MB, mp4, compress pdf, zip, that kind of thing), let go on one and the new file shows up next to the old one. That's it.
 
@@ -40,6 +40,65 @@ swift run drop run image.under-100kb photo.jpg
 ```
 
 To build it yourself: `scripts/build-app.sh --install`. `swift test` runs the tests.
+
+## file structure
+
+```
+.
+├── Package.swift                 # the Swift package: two libraries, the app, the CLI
+├── Resources
+│   └── Info.plist                # app name, version, Services menu entry, file types
+├── Sources
+│   ├── DropCore                  # all the converting, no UI. the app and the CLI both use this
+│   │   ├── Converter.swift       # runs one action on some files, picks the right engine
+│   │   ├── Model
+│   │   │   ├── Action.swift      # what an action is (id, title, group), size parsing
+│   │   │   ├── ActionCatalog.swift # which actions show up for which files
+│   │   │   ├── FileKind.swift    # image / video / pdf / ... from a file's type
+│   │   │   └── Formats.swift     # output formats and codecs
+│   │   ├── Engines               # one per kind of work, each wraps what macOS has
+│   │   │   ├── ImageEngine.swift # ImageIO: convert, resize, hit a target size
+│   │   │   ├── VisionEngine.swift # Vision: text from images, background removal
+│   │   │   ├── PDFEngine.swift   # PDFKit: combine, split, compress, to images
+│   │   │   ├── MediaEngine.swift # ffmpeg: video and audio
+│   │   │   ├── DocumentEngine.swift # txt, rtf, html, docx, odt, pdf, and markdown in
+│   │   │   └── ArchiveEngine.swift # zip, tar.gz, 7z, dmg, and unpacking them
+│   │   └── Support
+│   │       ├── JobContext.swift  # temp outputs, naming, errors. originals are never touched
+│   │       ├── Capabilities.swift # what this Mac can actually do (ffmpeg? heic?)
+│   │       ├── FFmpeg.swift      # finding and probing ffmpeg
+│   │       ├── ProcessRunner.swift # runs a command, cancellable, never blocks a thread
+│   │       └── Markdown.swift    # small markdown and csv converters
+│   ├── DropUI                    # everything you see
+│   │   ├── OrbController.swift   # the corner circle: window, drags, moving it, click-through
+│   │   ├── OrbViews.swift        # what the circle and the fan look like
+│   │   ├── FanLayout.swift       # where each option goes on the rings, plain geometry
+│   │   ├── JobStore.swift        # the queue of running conversions
+│   │   ├── MenuView.swift        # the menu bar panel
+│   │   ├── WelcomeView.swift     # first launch
+│   │   ├── SettingsView.swift
+│   │   ├── Preferences.swift     # saved settings
+│   │   └── Theme.swift           # colours and animation timings
+│   ├── DropApp                   # the app itself: menu bar icon, Services, startup
+│   └── drop
+│       └── main.swift            # the command line tool
+├── Tests
+│   ├── DropCoreTests             # real files in, real files out (Fixtures.swift makes them)
+│   │   ├── PropertyTests.swift   # seeded random inputs, the invariants must always hold
+│   │   └── ...
+│   └── DropUITests               # fan geometry and the job queue, no windows opened
+├── scripts
+│   ├── build-app.sh              # swift build -> build/Drop.app
+│   ├── make-dmg.sh               # Drop.app -> Drop-x.y.z.dmg
+│   └── make-icon.swift           # draws the app icon
+├── docs
+│   ├── ARCHITECTURE.md           # how a drop flows through the code, how to add an action
+│   ├── GUIDE.md                  # the long user guide
+│   └── index.html                # the website
+└── .github                       # CI, releases, contributing, security
+```
+
+Start with `ActionCatalog.swift` and `Converter.swift`, everything else hangs off those two. If you want to add a new conversion, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) walks through it.
 
 ## todos
 
