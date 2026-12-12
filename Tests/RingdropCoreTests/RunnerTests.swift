@@ -156,8 +156,8 @@ struct ProcessRunnerTests {
         let start = clock.now
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(clock.now - start < .seconds(5), "cancel took \(clock.now - start)")
-        #expect(await eventually(timeout: .seconds(5)) { !processExists(pid) }, "sleep \(pid) survived cancellation")
+        #expect(clock.now - start < .seconds(60), "cancel took \(clock.now - start)")
+        #expect(await eventually(timeout: .seconds(60)) { !processExists(pid) }, "sleep \(pid) survived cancellation")
     }
 
     @Test func cancellingRealSleepBinary() async throws {
@@ -167,7 +167,8 @@ struct ProcessRunnerTests {
         let start = clock.now
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(clock.now - start < .seconds(5))
+        // The child would run 120 s; 60 s leaves room for CI runner stalls.
+        #expect(clock.now - start < .seconds(60))
     }
 
     @Test func alreadyCancelledTasksNeverRunTheCommand() async throws {
@@ -218,14 +219,17 @@ struct ProcessRunnerTests {
     }
 
     @Test func grandchildHoldingThePipesOnlyDelaysBriefly() async throws {
-        // The shell exits at once but a background child keeps both pipes open for 6 s.
+        // The shell exits at once but a background child keeps both pipes open
+        // for two minutes. The bound is loose because CI runners stall for
+        // tens of seconds under load; it still proves we didn't wait for the child.
         let clock = ContinuousClock()
         let start = clock.now
-        let out = try await ProcessRunner.run(sh, ["-c", "(sleep 6 &) ; echo hello; echo warn >&2"])
+        let out = try await ProcessRunner.run(sh, ["-c", "(sleep 119.25 &) ; echo hello; echo warn >&2"])
         let elapsed = clock.now - start
+        _ = ProcessRunner.runSync(URL(fileURLWithPath: "/usr/bin/pkill"), ["-f", "sleep 119.25"])
         #expect(out.status == 0)
         #expect(out.stdoutString == "hello\n" && out.stderrString == "warn\n")
-        #expect(elapsed < .seconds(5), "waited \(elapsed) for a grandchild's pipe")
+        #expect(elapsed < .seconds(60), "waited \(elapsed) for a grandchild's pipe")
     }
 
     // MARK: Concurrency

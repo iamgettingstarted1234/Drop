@@ -556,7 +556,9 @@ struct ArchiveEngineTests {
         let extracted = try await go(f, .archiveExtract, [archive], options: .init(outputDirectory: out)).outputs[0]
         #expect(extracted.deletingLastPathComponent().resolvingSymlinksInPath().path == out.resolvingSymlinksInPath().path)
         let actual = try snapshot(extracted)
-        #expect(actual.entries.keys.sorted() == expected.entries.keys.sorted(), "seed \(seed) \(format): entry list differs")
+        // Compare as sets: macOS 15's String ordering puts emoji names in a
+        // different order than newer systems, and order is not what is tested.
+        #expect(Set(actual.entries.keys) == Set(expected.entries.keys), "seed \(seed) \(format): entry list differs")
         for (path, data) in expected.entries where actual.entries[path] != nil {
             #expect(actual.entries[path]! == data, "seed \(seed) \(format): \(path) differs")
         }

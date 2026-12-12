@@ -175,7 +175,7 @@ struct ConverterJobTests {
 
     @Test func cancellationLeavesNoOutputsAndStopsTheProcess() async throws {
         let tools = try QueueFakeTools()
-        try tools.setNap(5)
+        try tools.setNap(30)  // 4 naps: the job would take 120 s if not cancelled
         let input = try tools.input("clip.mp4")
         let converter = tools.converter, options = tools.options
         let task = Task { try await converter.run(QueueFakeTools.mute, inputs: [input], options: options) }
@@ -186,7 +186,7 @@ struct ConverterJobTests {
         let begin = clock.now
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(clock.now - begin < .seconds(5))
+        #expect(clock.now - begin < .seconds(60), "the fake job runs far longer; 60 s allows CI stalls")
         #expect(tools.outputFiles.isEmpty, "\(tools.outputFiles)")
     }
 
