@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.1
+
+Fixes found by a new suite of about 240 tests, including seeded property tests.
+
+- Splitting or merging a password-protected PDF no longer writes its pages
+  out unprotected; locked PDFs are refused with a plain explanation.
+- A link inside an extracted archive can no longer point outside the
+  unpacked folder.
+- Markdown links and images hidden behind control characters or backslash
+  paths ("\u{2}javascript:", "\\host/x.png") are now caught.
+- Fixed two crashes: certain text in Markdown files, and size presets such as
+  "inf" or "1e19" in Settings.
+- Shrinking a video to a size now notices when a retry fits, instead of
+  giving up.
+- UTF-8 web pages without a charset keep their accents and non-Latin text.
+- 8-bit videos in some formats are no longer treated as 10-bit.
+- Many conversions at once no longer slow each other down.
+- "8.2 MB" in Settings means 8,200,000 bytes, repeated presets no longer
+  duplicate a choice, and the result caption is no longer clipped.
+
 ## 0.1.0
 
 First public release.
