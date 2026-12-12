@@ -15,68 +15,109 @@ enum ImageEngine {
     // MARK: Operations
 
     static func convert(_ input: URL, to format: ImageFormat, ctx: JobContext) throws -> String? {
-        let loaded = try load(input)
         let output = ctx.output(for: input, suffix: nil, ext: format.fileExtension)
+        if try transcode(input, to: format, quality: defaultQuality(format), maxPixel: nil, ctx: ctx, output: output) {
+            return nil
+        }
+        let loaded = try load(input)
         try write(loaded.image, as: format, quality: defaultQuality(format), metadata: metadata(loaded, ctx), to: output, ctx: ctx)
-        return nil
+        return loaded.image.hasAlpha && !format.supportsAlpha ? "Transparency filled with white" : nil
     }
 
     static func resize(_ input: URL, maxPixels: Int, ctx: JobContext) throws -> String? {
-        let loaded = try load(input, maxPixel: maxPixels)
-        let format = writableFormat(preferring: loaded.format, hasAlpha: loaded.image.hasAlpha, ctx: ctx)
+        let probe = try load(input, maxPixel: maxPixels)
+        let format = writableFormat(preferring: probe.format, hasAlpha: probe.image.hasAlpha, ctx: ctx)
         let output = ctx.output(for: input, suffix: "\(maxPixels)px", ext: format.fileExtension)
-        try write(loaded.image, as: format, quality: defaultQuality(format), metadata: metadata(loaded, ctx), to: output, ctx: ctx)
-        let size = "\(loaded.image.width)×\(loaded.image.height)"
-        return "Resized to \(size)"
+        if try !transcode(input, to: format, quality: defaultQuality(format), maxPixel: maxPixels, ctx: ctx, output: output) {
+            try write(probe.image, as: format, quality: defaultQuality(format), metadata: metadata(probe, ctx), to: output, ctx: ctx)
+        }
+        return "Resized to \(probe.image.width)×\(probe.image.height)"
     }
 
-    /// Finds the highest quality that fits under `bytes`: a binary search over the
-    /// encoder quality, then a downscale step if even the lowest quality is too big.
+    /// Re-encodes straight from the source file, so bit depth, colour profile,
+    /// orientation and metadata carry over. Returns false when this path cannot
+    /// be used (ImageIO cannot write the format, or transparency would be lost).
+    static func transcode(_ input: URL, to format: ImageFormat, quality: Double?, maxPixel: Int?, ctx: JobContext, output: URL) throws -> Bool {
+        guard ctx.capabilities.writableImageTypes.contains(format.utType.identifier),
+              let source = CGImageSourceCreateWithURL(input as CFURL, nil),
+              CGImageSourceGetCount(source) > 0 else { return false }
+        let properties = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
+        if (properties[kCGImagePropertyHasAlpha] as? Bool ?? false) && !format.supportsAlpha { return false }
+        guard let destination = CGImageDestinationCreateWithURL(output as CFURL, format.utType.identifier as CFString, 1, nil) else {
+            return false
+        }
+        var options: [CFString: Any] = [:]
+        if let quality, format.isLossy { options[kCGImageDestinationLossyCompressionQuality] = quality }
+        if let maxPixel { options[kCGImageDestinationImageMaxPixelSize] = maxPixel }
+        if ctx.options.stripMetadata {
+            for key in [kCGImagePropertyGPSDictionary, kCGImagePropertyExifDictionary, kCGImagePropertyIPTCDictionary, kCGImagePropertyMakerAppleDictionary] {
+                options[key] = kCFNull
+            }
+        }
+        CGImageDestinationAddImageFromSource(destination, source, 0, options as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw ConversionError.failed("Could not encode \(format.title)") }
+        return true
+    }
+
+    /// Fits an image under `bytes` while keeping it as sharp as possible: first
+    /// the largest size that fits at a quality that still looks clean (70%), then
+    /// the highest quality that fits at that size. Full resolution is kept
+    /// whenever the budget allows it.
     static func shrink(_ input: URL, under bytes: Int, ctx: JobContext) throws -> String? {
-        let source = try load(input)
-        let lossy: ImageFormat = (source.format == .heic) ? .heic : .jpeg
+        let original = try load(input)
+        let lossy: ImageFormat = (original.format == .heic) ? .heic : .jpeg
         let suffix = ByteFormat.suffix(bytes)
 
-        if input.fileSize <= Int64(bytes), source.format == lossy {
+        if input.fileSize <= Int64(bytes), original.format == lossy {
             let output = ctx.output(for: input, suffix: suffix, ext: lossy.fileExtension)
             try FileManager.default.copyItem(at: input, to: output)
             return "Already under \(ByteFormat.target(bytes)); copied as is"
         }
 
-        var image = source.image
-        let pixels = Double(image.width * image.height)
-        // Roughly 6 pixels per byte keeps a decent quality floor; start there for big photos.
-        let budget = Double(bytes) * 6
-        if pixels > budget { image = try scaled(image, by: (budget / pixels).squareRoot()) }
-
-        func finishShrink(_ data: Data, _ quality: Double, _ width: Int, _ height: Int) throws -> String {
-            let output = ctx.output(for: input, suffix: suffix, ext: lossy.fileExtension)
-            try data.write(to: output)
-            var note = "\(width)×\(height) at \(Int(quality * 100))% quality"
-            if source.format != lossy { note += ", saved as \(lossy.title)" }
-            return note
+        let longest = max(original.image.width, original.image.height)
+        var decoded: [Int: CGImage] = [longest: original.image]
+        func image(_ side: Int) throws -> CGImage {
+            if let cached = decoded[side] { return cached }
+            let made = try load(input, maxPixel: side).image
+            decoded[side] = made
+            return made
+        }
+        func size(_ side: Int, _ quality: Double) throws -> Data {
+            try encode(image(side), as: lossy, quality: quality, metadata: nil)
         }
 
-        var fallback: (Data, Double, Int, Int)?
-        for attempt in 0..<8 {
-            ctx.progress(Double(attempt) / 8)
-            if let (data, quality) = try bestFit(image, format: lossy, maxBytes: bytes) {
-                // Below ~35% quality artifacts dominate; a smaller, cleaner image looks better.
-                if quality < 0.35, image.width > 640, attempt < 7 {
-                    fallback = fallback ?? (data, quality, image.width, image.height)
-                    image = try scaled(image, by: 0.8)
-                    continue
-                }
-                return try finishShrink(data, quality, image.width, image.height)
+        let floor = 0.7
+        var side = longest
+        if try size(longest, floor).count > bytes {
+            var low = 32, high = longest
+            guard try size(low, floor).count <= bytes else {
+                throw ConversionError.targetUnreachable("\(ByteFormat.target(bytes)) is too small for \(input.lastPathComponent)")
             }
-            let smallest = try encode(image, as: lossy, quality: 0.05, metadata: nil).count
-            let factor = min(0.9, max(0.3, (Double(bytes) / Double(smallest)).squareRoot() * 0.95))
-            image = try scaled(image, by: factor)
-            if image.width < 16 || image.height < 16 { break }
+            for step in 0..<9 where high - low > 8 {
+                ctx.progress(Double(step) / 18)
+                let mid = (low + high) / 2
+                if try size(mid, floor).count <= bytes { low = mid } else { high = mid }
+            }
+            side = low
         }
-        if let (data, quality, w, h) = fallback { return try finishShrink(data, quality, w, h) }
 
-        throw ConversionError.targetUnreachable("Could not get \(input.lastPathComponent) under \(ByteFormat.target(bytes))")
+        var best = try size(side, floor)
+        var bestQuality = floor
+        var low = floor, high = 0.95
+        for step in 0..<6 {
+            ctx.progress(0.5 + Double(step) / 12)
+            let mid = (low + high) / 2
+            let data = try size(side, mid)
+            if data.count <= bytes { best = data; bestQuality = mid; low = mid } else { high = mid }
+        }
+
+        let output = ctx.output(for: input, suffix: suffix, ext: lossy.fileExtension)
+        try best.write(to: output)
+        let final = try image(side)
+        var note = "\(final.width)×\(final.height) at \(Int((bestQuality * 100).rounded()))% quality"
+        if side == longest { note += ", full resolution" }
+        if original.format != lossy { note += ", saved as \(lossy.title)" }
+        return note
     }
 
     /// Removes EXIF, GPS and XMP without re-encoding where ImageIO allows it.
@@ -185,42 +226,6 @@ enum ImageEngine {
         }
     }
 
-    private static func bestFit(_ image: CGImage, format: ImageFormat, maxBytes: Int) throws -> (Data, Double)? {
-        var low = 0.05, high = 0.95
-        var best: (Data, Double)?
-        let top = try encode(image, as: format, quality: high, metadata: nil)
-        if top.count <= maxBytes { return (top, high) }
-        for _ in 0..<7 {
-            let mid = (low + high) / 2
-            let data = try encode(image, as: format, quality: mid, metadata: nil)
-            if data.count <= maxBytes {
-                best = (data, mid)
-                low = mid
-            } else {
-                high = mid
-            }
-        }
-        if best == nil {
-            let floor = try encode(image, as: format, quality: 0.05, metadata: nil)
-            if floor.count <= maxBytes { best = (floor, 0.05) }
-        }
-        return best
-    }
-
-    static func scaled(_ image: CGImage, by factor: Double) throws -> CGImage {
-        let width = max(1, Int(Double(image.width) * factor))
-        let height = max(1, Int(Double(image.height) * factor))
-        guard let context = CGContext(
-            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: image.hasAlpha ? CGImageAlphaInfo.premultipliedLast.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
-        ) else { throw ConversionError.failed("Out of memory while resizing") }
-        context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let result = context.makeImage() else { throw ConversionError.failed("Resize failed") }
-        return result
-    }
-
     private static func flattened(_ image: CGImage) throws -> CGImage {
         guard let context = CGContext(
             data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -236,9 +241,9 @@ enum ImageEngine {
 
     private static func defaultQuality(_ format: ImageFormat) -> Double? {
         switch format {
-        case .jpeg: 0.88
-        case .heic, .avif: 0.75
-        case .webp: 0.85
+        case .jpeg: 0.92
+        case .heic, .avif: 0.88
+        case .webp: 0.92
         default: nil
         }
     }
