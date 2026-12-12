@@ -56,9 +56,11 @@ public struct ActionCatalog: Sendable {
 
     /// Every action, for `ringdrop actions --all` and for looking up ids.
     public var allActions: [Action] {
-        imageActions(extensions: [], count: 2) + pdfActions(count: 2) + videoActions(extensions: [])
+        let all = imageActions(extensions: [], count: 2) + pdfActions(count: 2) + videoActions(extensions: [])
             + audioActions(extensions: [], count: 2) + documentActions(extensions: [])
             + [Self.extract] + archiveActions(includeDiskImage: true)
+        var seen = Set<String>()
+        return all.filter { seen.insert($0.id).inserted }  // Combine PDF appears under images and PDFs.
     }
 
     /// Looks up an action id, including custom sizes such as `image.under-250kb`,

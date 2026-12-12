@@ -177,10 +177,10 @@ enum PDFEngine {
                     }
                 }
             } else {
-                let image = try ImageEngine.load(input, maxPixel: 3000).image
+                let image = try ImageEngine.load(input, maxPixel: 4096).image
                 let width: CGFloat = 612 // US Letter width; height follows the image
                 let box = CGRect(x: 0, y: 0, width: width, height: width * CGFloat(image.height) / CGFloat(image.width))
-                let options: [PDFPage.ImageInitializationOption: Any] = [.mediaBox: box, .compressionQuality: 0.85, .upscaleIfSmaller: true]
+                let options: [PDFPage.ImageInitializationOption: Any] = [.mediaBox: box, .compressionQuality: 0.92, .upscaleIfSmaller: true]
                 guard let page = PDFPage(image: image.nsImage, options: options) else { throw ConversionError.cannotRead(input) }
                 result.insert(page, at: result.pageCount)
             }

@@ -90,7 +90,8 @@ enum ImageEngine {
         }
         let kept = metadata(original, ctx)
         func size(_ side: Int, _ quality: Double) throws -> Data {
-            try encode(image(side), as: lossy, quality: quality, metadata: kept)
+            try Task.checkCancellation()
+            return try encode(image(side), as: lossy, quality: quality, metadata: kept)
         }
 
         let floor = 0.7
