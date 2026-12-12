@@ -26,6 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = NSImage(systemSymbolName: "circle.circle", accessibilityDescription: "Ringdrop")
             button.target = self
             button.action = #selector(togglePopover)
+            button.toolTip = "Ringdrop: click to choose files, or drop files here"
+            // Files dropped on the menu bar icon open the menu with their choices.
+            button.window?.registerForDraggedTypes([.fileURL])
+            button.window?.delegate = self
         }
 
         let menu = MenuView(store: store, prefs: prefs, picker: picker, catalog: { [unowned self] in self.catalog },
@@ -123,5 +127,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func convertWithRingdrop(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         handOff(urls)
+    }
+}
+
+// MARK: Dropping files on the menu bar icon
+
+extension AppDelegate: NSWindowDelegate, NSDraggingDestination {
+    func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        statusItem.button?.highlight(true)
+        return Self.fileURLs(sender).isEmpty ? [] : .copy
+    }
+
+    func draggingExited(_ sender: NSDraggingInfo?) {
+        statusItem.button?.highlight(false)
+    }
+
+    func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        statusItem.button?.highlight(false)
+        let urls = Self.fileURLs(sender)
+        handOff(urls)
+        return !urls.isEmpty
+    }
+
+    private static func fileURLs(_ sender: NSDraggingInfo) -> [URL] {
+        sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
 }
