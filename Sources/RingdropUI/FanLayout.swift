@@ -18,7 +18,14 @@ struct FanLayout: Equatable {
     let size: CGFloat
     let anchor: CGPoint
     let points: [CGPoint]
+    /// Which ring each chip is on (0 = innermost) and its place along that ring.
+    let slots: [Slot]
     let outerRadius: CGFloat
+
+    struct Slot: Equatable {
+        let ring: Int
+        let position: Int
+    }
 
     /// A layout for `count` chips. With `count == 0` it is just big enough for the
     /// result caption next to the orb.
@@ -45,8 +52,10 @@ struct FanLayout: Equatable {
         let dx: CGFloat = corner.isRight ? -1 : 1
         let dy: CGFloat = corner.isTop ? 1 : -1
         var points: [CGPoint] = []
-        for ring in rings {
+        var slots: [Slot] = []
+        for (ringIndex, ring) in rings.enumerated() {
             for index in 0..<ring.count {
+                slots.append(Slot(ring: ringIndex, position: index))
                 let t = ring.count == 1 ? 0.5 : Double(index) / Double(ring.count - 1)
                 let angle = startAngle + t * sweep
                 points.append(CGPoint(x: anchor.x + dx * CGFloat(cos(angle)) * ring.radius,
@@ -54,6 +63,14 @@ struct FanLayout: Equatable {
             }
         }
         self.points = points
+        self.slots = slots
+    }
+
+    /// Unit vector from the orb towards chip `index`, for the hover lift.
+    func outward(_ index: Int) -> CGVector {
+        let p = points[index]
+        let length = max(1, hypot(p.x - anchor.x, p.y - anchor.y))
+        return CGVector(dx: (p.x - anchor.x) / length, dy: (p.y - anchor.y) / length)
     }
 
     /// The small window used while idle.
@@ -64,6 +81,7 @@ struct FanLayout: Equatable {
         size = Self.inset * 2
         anchor = CGPoint(x: Self.inset, y: Self.inset)
         points = []
+        slots = []
         outerRadius = 0
     }
 

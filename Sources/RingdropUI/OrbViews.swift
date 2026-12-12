@@ -27,34 +27,57 @@ struct OrbRootView: View {
     let model: OrbModel
     let store: JobStore
     let onClick: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let layout = model.layout
         ZStack(alignment: .topLeading) {
             if model.phase == .choosing {
-                Backdrop(radius: layout.backdropRadius, revealed: model.revealed)
+                Backdrop(radius: layout.backdropRadius, revealed: model.revealed, reduceMotion: reduceMotion)
                     .position(layout.anchor)
                 ForEach(Array(model.actions.enumerated()), id: \.element.id) { index, action in
-                    ChipView(action: action, highlighted: model.hovered == index)
-                        .scaleEffect(model.revealed ? (model.hovered == index ? 1.14 : 1) : 0.3)
-                        .opacity(model.revealed ? 1 : 0)
-                        .position(model.revealed ? layout.points[index] : layout.anchor)
-                        .animation(.spring(response: 0.34, dampingFraction: 0.74).delay(Double(index) * 0.012), value: model.revealed)
+                    chip(action, index: index, layout: layout)
                 }
             }
             if let caption {
                 CaptionView(caption: caption)
                     .frame(width: FanLayout.captionWidth)
                     .position(layout.captionPoint)
-                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: layout.corner.isTop ? -6 : 6)))
+                    .id(caption.tone)
             }
             OrbView(model: model, store: store)
                 .position(layout.anchor)
                 .onTapGesture(perform: onClick)
-                .onHover { inside in withAnimation(.easeOut(duration: 0.15)) { model.mouseInside = inside } }
+                .onHover { inside in withAnimation(Theme.fade) { model.mouseInside = inside } }
         }
         .frame(width: layout.size, height: layout.size, alignment: .topLeading)
-        .animation(.easeOut(duration: 0.15), value: model.hovered)
+        .animation(Theme.fade, value: caption)
+    }
+
+    /// One chip: it springs out of the orb along its ray, ring by ring, and
+    /// lifts a few points away from the orb while hovered.
+    @ViewBuilder
+    private func chip(_ action: Action, index: Int, layout: FanLayout) -> some View {
+        let revealed = model.revealed
+        let hovered = model.hovered == index
+        let slot = layout.slots.indices.contains(index) ? layout.slots[index] : .init(ring: 0, position: index)
+        let target = layout.points[index]
+        let lift = layout.outward(index)
+        let liftDistance: CGFloat = hovered && !reduceMotion ? 5 : 0
+        let start = reduceMotion ? target : layout.anchor
+
+        ChipView(action: action, highlighted: hovered)
+            .scaleEffect(revealed ? (hovered ? 1.12 : 1) : (reduceMotion ? 1 : 0.35))
+            .opacity(revealed ? 1 : 0)
+            .position(revealed ? target : start)
+            .offset(x: lift.dx * liftDistance, y: lift.dy * liftDistance)
+            .animation(reduceMotion ? Theme.fade : Theme.hover, value: hovered)
+            .animation(revealed
+                       ? (reduceMotion ? Theme.fade : Theme.reveal.delay(Theme.revealDelay(ring: slot.ring, position: slot.position)))
+                       : Theme.fold,
+                       value: revealed)
+            .zIndex(hovered ? 1 : 0)
     }
 
     private var caption: CaptionView.Caption? {
@@ -87,28 +110,32 @@ struct OrbRootView: View {
         let files = s.outputs.count == 1 ? s.outputs[0].lastPathComponent : "\(s.outputs.count) files"
         var detail = "\(ByteFormat.string(s.inputBytes)) → \(ByteFormat.string(s.outputBytes))"
         if s.savedBytes > 0, s.inputBytes > 0 {
-            detail += "  −\(Int((Double(s.savedBytes) / Double(s.inputBytes) * 100).rounded()))%"
+            detail += ", \(Int((Double(s.savedBytes) / Double(s.inputBytes) * 100).rounded()))% smaller"
         }
-        return .init(title: "Saved \(files)", detail: detail + " · click to show", tone: .success)
+        return .init(title: "Saved \(files)", detail: detail, tone: .success)
     }
 }
 
-/// The frosted quarter disc behind the chips. It also gives the transparent
-/// window a surface, so drags between chips stay inside the window.
+/// The frosted disc behind the chips. It also gives the transparent window a
+/// surface, so drags between chips stay inside the window.
 private struct Backdrop: View {
     let radius: CGFloat
     let revealed: Bool
+    let reduceMotion: Bool
     @Environment(\.solidSurfaces) private var solid
 
     var body: some View {
         Circle()
-            .fill(solid ? AnyShapeStyle(Color(white: 0.13).opacity(0.94)) : AnyShapeStyle(.ultraThinMaterial))
-            .overlay(Circle().fill(Color.black.opacity(0.18)))
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+            .fill(solid ? AnyShapeStyle(Theme.backdrop.opacity(0.94)) : AnyShapeStyle(.ultraThinMaterial))
+            .overlay(Circle().fill(Theme.backdrop.opacity(solid ? 0 : 0.35)))
+            // Light from the top left: a faint sheen on the rim nearest it.
+            .overlay(Circle().strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                lineWidth: 1))
             .frame(width: radius * 2, height: radius * 2)
-            .scaleEffect(revealed ? 1 : 0.2)
+            .scaleEffect(revealed || reduceMotion ? 1 : 0.25)
             .opacity(revealed ? 1 : 0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: revealed)
+            .animation(revealed ? (reduceMotion ? Theme.fade : .spring(duration: 0.36, bounce: 0.12)) : Theme.fold, value: revealed)
     }
 }
 
@@ -121,40 +148,44 @@ private struct ChipView: View {
         VStack(spacing: 3) {
             Image(systemName: action.symbol)
                 .font(.system(size: 17, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
             Text(action.title)
                 .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
-        .foregroundStyle(highlighted ? Color.white : Color.primary)
+        .foregroundStyle(highlighted ? Color.white : Theme.ink)
         .padding(.horizontal, 4)
         .frame(width: FanLayout.chipDiameter, height: FanLayout.chipDiameter)
         .background {
-            Circle()
-                .fill(highlighted ? AnyShapeStyle(Color.accentColor) : (solid ? AnyShapeStyle(Color(white: 0.2)) : AnyShapeStyle(.regularMaterial)))
-                .shadow(color: .black.opacity(highlighted ? 0.35 : 0.18), radius: highlighted ? 10 : 5, y: 2)
+            ZStack {
+                Circle().fill(solid ? AnyShapeStyle(Theme.chip) : AnyShapeStyle(.regularMaterial))
+                Circle()
+                    .fill(LinearGradient(colors: [Theme.accentLift, Theme.accent], startPoint: .top, endPoint: .bottom))
+                    .opacity(highlighted ? 1 : 0)
+            }
+            .shadow(color: (highlighted ? Theme.accent : .black).opacity(highlighted ? 0.45 : 0.22),
+                    radius: highlighted ? 12 : 4, y: highlighted ? 4 : 2)
         }
-        .overlay(Circle().strokeBorder(Color.white.opacity(highlighted ? 0 : 0.12), lineWidth: 1))
-        .overlay(alignment: .topTrailing) { GroupDot(group: action.group).offset(x: -6, y: 6) }
+        .overlay(Circle().strokeBorder(highlighted ? Color.white.opacity(0.25) : Theme.chipEdge, lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            GroupDot(group: action.group, onAccent: highlighted).offset(x: -7, y: 7)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(action.detail)
     }
 }
 
-/// A tiny colored dot that tells convert / shrink / edit / extract apart at a glance.
+/// A small dot that tells convert, shrink, edit, extract and combine apart.
 private struct GroupDot: View {
     let group: Action.Group
+    let onAccent: Bool
 
     var body: some View {
-        Circle().fill(color).frame(width: 6, height: 6)
-    }
-
-    private var color: Color {
-        switch group {
-        case .convert: .blue
-        case .shrink: .green
-        case .edit: .orange
-        case .extract: .purple
-        case .combine: .teal
-        }
+        Circle()
+            .fill(Theme.color(for: group))
+            .frame(width: 7, height: 7)
+            .overlay(Circle().strokeBorder(Color.white.opacity(onAccent ? 0.9 : 0), lineWidth: 1.2))
     }
 }
 
@@ -171,32 +202,47 @@ struct CaptionView: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Text(caption.title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(titleColor)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
+            HStack(spacing: 5) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(titleColor)
+                }
+                Text(caption.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(caption.tone == .muted ? Theme.inkSoft : Theme.ink)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+            }
             if !caption.detail.isEmpty {
                 Text(caption.detail)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 10.5).monospacedDigit())
+                    .foregroundStyle(Theme.inkSoft)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
+                    .contentTransition(.numericText())
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .surface(.regularMaterial, solid: Color(white: 0.19), in: RoundedRectangle(cornerRadius: 11, style: .continuous), useSolid: solid)
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.white.opacity(0.1)))
-        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+        .surface(.regularMaterial, solid: Theme.chip, in: RoundedRectangle(cornerRadius: 11, style: .continuous), useSolid: solid)
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.chipEdge))
+        .shadow(color: .black.opacity(0.22), radius: 10, y: 3)
+    }
+
+    private var symbol: String? {
+        switch caption.tone {
+        case .success: "checkmark.circle.fill"
+        case .error: "exclamationmark.triangle.fill"
+        default: nil
+        }
     }
 
     private var titleColor: Color {
         switch caption.tone {
-        case .normal: .primary
-        case .muted: .secondary
-        case .success: .primary
-        case .error: .red
+        case .success: Theme.success
+        case .error: Theme.failure
+        default: Theme.ink
         }
     }
 }
@@ -205,33 +251,68 @@ struct OrbView: View {
     let model: OrbModel
     let store: JobStore
     @Environment(\.solidSurfaces) private var solid
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
+            // One expanding ring when a batch finishes.
             Circle()
-                .fill(solid ? AnyShapeStyle(Color(white: 0.2)) : AnyShapeStyle(.regularMaterial))
-                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                .strokeBorder(finishColor, lineWidth: 2)
+                .keyframeAnimator(initialValue: Ripple(), trigger: finishedBatch) { ring, value in
+                    ring.scaleEffect(value.scale).opacity(value.opacity)
+                } keyframes: { _ in
+                    KeyframeTrack(\.scale) {
+                        LinearKeyframe(1, duration: 0)
+                        SpringKeyframe(2.1, duration: 0.7, spring: .smooth)
+                    }
+                    KeyframeTrack(\.opacity) {
+                        LinearKeyframe(finishedBatch == nil || reduceMotion ? 0 : 0.7, duration: 0)
+                        LinearKeyframe(0, duration: 0.7)
+                    }
+                }
             Circle()
-                .strokeBorder(ringColor.opacity(ringOpacity), lineWidth: model.phase == .armed ? 2.5 : 1)
+                .fill(solid ? AnyShapeStyle(Theme.chip) : AnyShapeStyle(.regularMaterial))
+                .shadow(color: .black.opacity(0.28), radius: 7, y: 2)
+            Circle()
+                .strokeBorder(ringStyle, lineWidth: model.phase == .armed ? 2.5 : 1)
+                .animation(Theme.fade, value: model.phase)
             if let progress {
                 Circle()
-                    .trim(from: 0, to: max(0.02, progress))
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .trim(from: 0, to: max(0.03, progress))
+                    .stroke(AngularGradient(colors: [Theme.accent, Theme.accentLift, Theme.accent], center: .center),
+                            style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .padding(3)
-                    .animation(.easeOut(duration: 0.25), value: progress)
+                    .animation(.easeOut(duration: 0.3), value: progress)
             }
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(symbolColor)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(.symbolEffect(.replace.downUp))
+                .symbolEffect(.bounce, value: finishedBatch)
         }
         .frame(width: FanLayout.orbDiameter, height: FanLayout.orbDiameter)
         .scaleEffect(scale)
-        .opacity(model.phase == .idle && !model.mouseInside ? 0.72 : 1)
-        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: model.phase)
-        .help("Ringdrop: drop files here")
+        .keyframeAnimator(initialValue: 0.0, trigger: failedBatch) { orb, shake in
+            orb.offset(x: shake)
+        } keyframes: { _ in
+            let amount = failedBatch != nil && !reduceMotion ? 1.0 : 0
+            KeyframeTrack {
+                SpringKeyframe(-5 * amount, duration: 0.07)
+                SpringKeyframe(4 * amount, duration: 0.07)
+                SpringKeyframe(-3 * amount, duration: 0.07)
+                SpringKeyframe(2 * amount, duration: 0.07)
+                SpringKeyframe(0, duration: 0.07)
+            }
+        }
+        .opacity(model.phase == .idle && !model.mouseInside ? 0.74 : 1)
+        .animation(reduceMotion ? Theme.fade : .spring(duration: 0.32, bounce: 0.4), value: model.phase)
+        .animation(Theme.fade, value: model.mouseInside)
+        .help(finishedBatch == nil ? "Ringdrop: drop files here" : "Click to show the results in Finder")
+        .accessibilityLabel("Ringdrop drop target")
     }
+
+    private struct Ripple { var scale = 1.0; var opacity = 0.0 }
 
     private var progress: Double? {
         if case .working(let batch) = model.phase { return store.summary(of: batch).progress }
@@ -243,26 +324,38 @@ struct OrbView: View {
         return nil
     }
 
+    private var finishedBatch: UUID? {
+        if case .finished(let batch) = model.phase { return batch }
+        return nil
+    }
+
+    private var failedBatch: UUID? {
+        (finishedSummary?.failed ?? 0) > 0 ? finishedBatch : nil
+    }
+
+    private var finishColor: Color { failedBatch != nil ? Theme.failure : Theme.success }
+
     private var symbol: String {
         switch model.phase {
         case .idle: "tray.and.arrow.down"
         case .armed: "plus"
         case .choosing: model.overOrb ? "xmark" : "circle.dotted"
         case .working: "hourglass"
-        case .finished: (finishedSummary?.failed ?? 0) > 0 ? "exclamationmark" : "checkmark"
+        case .finished: failedBatch != nil ? "exclamationmark" : "checkmark"
         }
     }
 
     private var symbolColor: Color {
         switch model.phase {
-        case .armed: .accentColor
-        case .finished: (finishedSummary?.failed ?? 0) > 0 ? .orange : .green
-        default: .secondary
+        case .armed: Theme.accent
+        case .finished: finishColor
+        default: Theme.inkSoft
         }
     }
 
-    private var ringColor: Color { model.phase == .armed ? .accentColor : .white }
-    private var ringOpacity: Double { model.phase == .armed ? 0.9 : 0.15 }
+    private var ringStyle: AnyShapeStyle {
+        model.phase == .armed ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.chipEdge)
+    }
 
     private var scale: CGFloat {
         switch model.phase {
