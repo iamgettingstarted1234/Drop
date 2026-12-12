@@ -28,6 +28,8 @@ struct OrbRootView: View {
     let store: JobStore
     let onClick: () -> Void
     var onPick: (Int) -> Void = { _ in }
+    /// Dragging the orb itself moves it; `true` when the drag ends.
+    var onMove: (Bool) -> Void = { _ in }
     /// Right-click menu on the orb: move it, hide it, open the menu, quit.
     var orbMenu: OrbMenu = .init()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -57,6 +59,11 @@ struct OrbRootView: View {
             OrbView(model: model, store: store)
                 .position(layout.anchor)
                 .onTapGesture(perform: onClick)
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { _ in onMove(false) }
+                        .onEnded { _ in onMove(true) }
+                )
                 .onHover { inside in withAnimation(Theme.fade) { model.mouseInside = inside } }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Drop")
@@ -374,7 +381,9 @@ struct OrbView: View {
         .opacity(model.phase == .idle && !model.mouseInside ? 0.74 : 1)
         .animation(reduceMotion ? Theme.fade : .spring(duration: 0.32, bounce: 0.4), value: model.phase)
         .animation(Theme.fade, value: model.mouseInside)
-        .help(finishedBatch == nil ? "Drop files here" : "Click to show the results in Finder")
+        .help(finishedBatch == nil
+              ? "Drop files here. Drag the circle to move it; right-click for more."
+              : "Click to show the results in Finder")
     }
 
     private struct Ripple { var scale = 1.0; var opacity = 0.0 }

@@ -38,6 +38,11 @@ public struct MenuView: View {
                 Text("Drop").font(.headline)
                 Spacer()
                 Group {
+                    Button { prefs.showOrb.toggle() } label: {
+                        Label(prefs.showOrb ? "Hide the corner circle" : "Show the corner circle",
+                              systemImage: prefs.showOrb ? "eye.slash" : "eye")
+                    }
+                    .help(prefs.showOrb ? "Hide the corner circle" : "Show the corner circle")
                     Button(action: showHelp) { Label("How to use Drop", systemImage: "questionmark.circle") }
                         .help("How to use Drop")
                     Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }

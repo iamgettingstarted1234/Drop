@@ -33,7 +33,8 @@ public struct WelcomeView: View {
                      text: "The new file appears next to the old one. Your original is never changed.")
             }
 
-            Text("No dragging? Click the circle in the menu bar and choose files instead.")
+            Text("In the way? Drag the circle to another corner, or hide it from the menu bar.\nNo dragging? Click the menu bar icon and choose files instead.")
+                .multilineTextAlignment(.center)
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.inkSoft)
 

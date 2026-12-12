@@ -8,6 +8,7 @@ struct FanLayout: Equatable {
     static let orbDiameter: CGFloat = 54
     /// Distance from the window edge to the orb center.
     static let inset: CGFloat = 48
+    static let idleSize: CGFloat = 70
     static let chipDiameter: CGFloat = 66
     static let firstRadius: CGFloat = 112
     static let ringSpacing: CGFloat = 80
@@ -87,8 +88,10 @@ struct FanLayout: Equatable {
 
     private init(count: Int, corner: ScreenCorner, idle: Bool) {
         self.corner = corner
-        size = Self.inset * 2
-        anchor = CGPoint(x: Self.inset, y: Self.inset)
+        // Just the orb plus room for its hover lift and shadow, so the idle
+        // window covers nothing but the circle itself.
+        size = Self.idleSize
+        anchor = CGPoint(x: Self.idleSize / 2, y: Self.idleSize / 2)
         points = []
         slots = []
         outerRadius = 0

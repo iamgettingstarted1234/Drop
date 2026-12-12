@@ -106,12 +106,14 @@ public final class OrbController {
         panel.isMovable = false
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
+        panel.acceptsMouseMovedEvents = true
 
         let dropView = DropView(controller: self)
         let hosting = FirstMouseHostingView(rootView: OrbRootView(
             model: model, store: store,
             onClick: { [weak self] in self?.orbClicked() },
             onPick: { [weak self] index in self?.pick(index) },
+            onMove: { [weak self] ended in self?.moveOrb(ended: ended) },
             orbMenu: orbMenu()
         ))
         hosting.sizingOptions = []
@@ -128,8 +130,11 @@ public final class OrbController {
         }
     }
 
+    /// The display the user last dragged the orb to; the main display otherwise.
+    private var orbScreen: NSScreen?
+
     private func orbCenter() -> CGPoint {
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screen = orbScreen.flatMap { s in NSScreen.screens.first { $0 == s } } ?? NSScreen.main ?? NSScreen.screens.first
         let frame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         let offset = FanLayout.inset - 6
         let corner = prefs.corner
@@ -142,6 +147,113 @@ public final class OrbController {
         let frame = model.layout.windowFrame(orbCenter: orbCenter())
         panel.setFrame(frame, display: true)
         dropView?.subviews.first?.frame = CGRect(origin: .zero, size: frame.size)
+        updateClickThrough()
+    }
+
+    // MARK: Staying out of the way
+
+    /// The orb's centre on screen, from the window's real position (it moves
+    /// while being dragged).
+    private func currentOrbCenter() -> CGPoint? {
+        guard let panel else { return nil }
+        let anchor = model.layout.anchor
+        return CGPoint(x: panel.frame.minX + anchor.x, y: panel.frame.maxY - anchor.y)
+    }
+
+    /// Clicks go to whatever is under the window, except on the orb itself.
+    /// While files are being dragged or the choices are open, the window takes
+    /// everything, because that is where the drop and the click have to land.
+    func updateClickThrough() {
+        guard let panel else { return }
+        // Idle, the window hugs the circle, so it can always take clicks.
+        // Working or showing a result, the window is fan-sized: track the
+        // pointer (a few times a second, only for those seconds) so clicks
+        // beside the circle still reach the app underneath.
+        let tracking: Bool
+        let busy: Bool
+        switch model.phase {
+        case .armed, .choosing: busy = true; tracking = false
+        case .idle: busy = true; tracking = false
+        case .working, .finished: busy = moveStart != nil || model.picking; tracking = true
+        }
+        if tracking, clickThroughTask == nil {
+            clickThroughTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    self?.updateClickThrough()
+                }
+            }
+        } else if !tracking, let task = clickThroughTask {
+            task.cancel()
+            clickThroughTask = nil
+        }
+        var overOrb = false
+        if let center = currentOrbCenter() {
+            let mouse = NSEvent.mouseLocation
+            overOrb = hypot(mouse.x - center.x, mouse.y - center.y) <= FanLayout.orbDiameter / 2 + 4
+        }
+        panel.ignoresMouseEvents = !(busy || overOrb)
+        // Idle hover comes from SwiftUI; while tracking it comes from here,
+        // because an ignoring window gets no hover events.
+        if tracking, model.mouseInside != overOrb {
+            withAnimation(Theme.fade) { model.mouseInside = overOrb }
+        }
+    }
+
+    private var clickThroughTask: Task<Void, Never>?
+
+    // MARK: Moving the orb
+
+    private var moveStart: (mouse: CGPoint, origin: CGPoint)?
+
+    /// Follows the pointer while the orb is dragged; on release it springs to
+    /// the nearest corner of whichever display it was let go on, and stays there.
+    func moveOrb(ended: Bool) {
+        guard let panel else { return }
+        switch model.phase {
+        case .idle, .finished, .working: break
+        case .armed, .choosing: return
+        }
+        let mouse = NSEvent.mouseLocation
+        if moveStart == nil {
+            moveStart = (mouse, panel.frame.origin)
+            finishTask?.cancel()
+            updateClickThrough()
+        }
+        guard let start = moveStart else { return }
+        if !ended {
+            panel.setFrameOrigin(CGPoint(x: start.origin.x + mouse.x - start.mouse.x,
+                                         y: start.origin.y + mouse.y - start.mouse.y))
+            return
+        }
+        moveStart = nil
+        guard let center = currentOrbCenter() else { return }
+        let screen = NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? panel.frame
+        let corner: ScreenCorner = switch (center.x > visible.midX, center.y > visible.midY) {
+        case (true, true): .topRight
+        case (false, true): .topLeft
+        case (true, false): .bottomRight
+        case (false, false): .bottomLeft
+        }
+        orbScreen = screen
+        let target = FanLayout.idle(corner: corner)
+        model.layout = target
+        let offset = FanLayout.inset - 6
+        let orb = CGPoint(x: corner.isRight ? visible.maxX - offset : visible.minX + offset,
+                          y: corner.isTop ? visible.maxY - offset : visible.minY + offset)
+        let frame = target.windowFrame(orbCenter: orb)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.28
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.05)
+            panel.animator().setFrame(frame, display: true)
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.prefs.corner != corner { self.prefs.corner = corner } else { self.applyFrame() }
+                self.rebuildMenu()
+            }
+        }
     }
 
     // MARK: Drag lifecycle (called by DropView)
@@ -226,6 +338,7 @@ public final class OrbController {
         Self.announce("Working on it")
         model.picking = false
         model.phase = .working(batch)
+        defer { updateClickThrough() }
         model.revealed = false
         model.hovered = nil
         shrinkAfterFade(to: FanLayout(count: 0, corner: prefs.corner))
@@ -270,6 +383,7 @@ public final class OrbController {
 
     private func finish(_ batch: UUID) {
         model.phase = .finished(batch)
+        updateClickThrough()
         let summary = store.summary(of: batch)
         let caption = OrbRootView.resultCaption(summary)
         Self.announce([caption.title, caption.detail].filter { !$0.isEmpty }.joined(separator: ". "))
@@ -342,6 +456,19 @@ public final class OrbController {
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             let type = event.type
             MainActor.assumeIsolated { self?.handleGlobal(type) }
+        }) {
+            monitors.append(monitor)
+        }
+        // Pointer movement decides whether clicks reach the orb or pass through.
+        // Global events cover other apps; local ones cover our own window.
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateClickThrough() }
+        }) {
+            monitors.append(monitor)
+        }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.updateClickThrough() }
+            return event
         }) {
             monitors.append(monitor)
         }
