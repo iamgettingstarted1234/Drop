@@ -53,7 +53,7 @@ jobs:
         if: always()
         # An upload timeout on GitHub's side shouldn't fail a green test run.
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-report
           path: build/tests*.xml
@@ -88,7 +88,7 @@ jobs:
           test -L "$mnt/Applications"
           codesign -v --deep --strict "$mnt/Drop.app"
           hdiutil detach "$mnt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Drop-dmg
           path: build/Drop-*.dmg
