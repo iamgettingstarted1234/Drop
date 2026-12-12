@@ -234,6 +234,19 @@ struct PDFTests {
 
 @Suite("Documents")
 struct DocumentTests {
+    @Test func markdownNeverReachesTheNetwork() {
+        let html = Markdown.body("![chart](img/chart.png) ![tracker](https://example.com/p.gif) [site](https://example.com) [bad](javascript:alert(1))")
+        #expect(html.contains(#"<img src="img/chart.png""#))
+        #expect(!html.contains("example.com/p.gif"))
+        #expect(html.contains(#"<a href="https://example.com">site</a>"#))
+        #expect(!html.contains("javascript:"))
+    }
+
+    @Test func actionIdsAreUnique() {
+        let ids = ActionCatalog(capabilities: Fixtures.capabilities).allActions.map(\.id)
+        #expect(ids.count == Set(ids).count)
+    }
+
     let markdown = """
     # Release notes
 

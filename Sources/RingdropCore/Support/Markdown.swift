@@ -132,14 +132,27 @@ public enum Markdown {
             return "\u{1}\(codes.count - 1)\u{1}"
         }
         s = escape(s)
-        s = replace(s, #"!\[([^\]]*)\]\(([^)\s]+)\)"#) { "<img src=\"\($0[2])\" alt=\"\($0[1])\">" }
-        s = replace(s, #"\[([^\]]+)\]\(([^)\s]+)\)"#) { "<a href=\"\($0[2])\">\($0[1])</a>" }
+        // Only local images: a remote one would make the converter fetch it,
+        // and Ringdrop never touches the network. Remote images keep their alt text.
+        s = replace(s, #"!\[([^\]]*)\]\(([^)\s]+)\)"#) { isLocal($0[2]) ? "<img src=\"\($0[2])\" alt=\"\($0[1])\">" : $0[1] }
+        s = replace(s, #"\[([^\]]+)\]\(([^)\s]+)\)"#) { isSafeLink($0[2]) ? "<a href=\"\($0[2])\">\($0[1])</a>" : $0[1] }
         s = replace(s, #"(\*\*|__)(.+?)\1"#) { "<strong>\($0[2])</strong>" }
         s = replace(s, #"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])"#) { "<em>\($0[1])</em>" }
         s = replace(s, #"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)"#) { "<em>\($0[1])</em>" }
         s = replace(s, #"~~(.+?)~~"#) { "<del>\($0[1])</del>" }
         s = replace(s, "\u{1}(\\d+)\u{1}") { codes[Int($0[1]) ?? 0] }
         return s
+    }
+
+    /// A path with no URL scheme, such as `images/chart.png`.
+    static func isLocal(_ target: String) -> Bool {
+        target.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) == nil && !target.hasPrefix("//")
+    }
+
+    /// Web, mail and in-document links; never `javascript:` or `file:`.
+    static func isSafeLink(_ target: String) -> Bool {
+        let lower = target.lowercased()
+        return isLocal(target) || ["http://", "https://", "mailto:"].contains { lower.hasPrefix($0) }
     }
 
     static func escape(_ text: String) -> String {
