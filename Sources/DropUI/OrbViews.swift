@@ -374,7 +374,7 @@ struct OrbView: View {
         .opacity(model.phase == .idle && !model.mouseInside ? 0.74 : 1)
         .animation(reduceMotion ? Theme.fade : .spring(duration: 0.32, bounce: 0.4), value: model.phase)
         .animation(Theme.fade, value: model.mouseInside)
-        .help(finishedBatch == nil ? "Drop: drop files here" : "Click to show the results in Finder")
+        .help(finishedBatch == nil ? "Drop files here" : "Click to show the results in Finder")
     }
 
     private struct Ripple { var scale = 1.0; var opacity = 0.0 }

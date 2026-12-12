@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = NSImage(systemSymbolName: "circle.circle", accessibilityDescription: "Drop")
             button.target = self
             button.action = #selector(togglePopover)
-            button.toolTip = "Drop: click to choose files, or drop files here"
+            button.toolTip = "Click to choose files, or drop files here"
             // Files dropped on the menu bar icon open the menu with their choices.
             button.window?.registerForDraggedTypes([.fileURL])
             button.window?.delegate = self

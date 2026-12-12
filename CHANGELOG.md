@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- The app is now called **Drop** everywhere: the app, the menu, the
+  Finder service ("Convert with Drop"), the DMG and the command-line tool,
+  which is now `drop`.
+- The app identifier changed to `dev.drop.Drop`, so Drop starts fresh: the
+  welcome window shows again and settings return to their defaults. If you
+  had the old app, drag it to the Trash.
+
 ## 0.1.1
 
 Fixes found by a new suite of about 240 tests, including seeded property tests.
