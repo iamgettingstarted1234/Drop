@@ -164,7 +164,11 @@ public final class OrbController {
     }
 
     private func start(_ action: Action, urls: [URL]) {
-        guard !urls.isEmpty else { collapse(); return }
+        guard !urls.isEmpty else {
+            NSSound.beep()  // Every promised file failed to arrive.
+            collapse()
+            return
+        }
         let batch = store.submit(action, urls: urls, options: prefs.conversionOptions)
         model.phase = .working(batch)
         model.revealed = false
@@ -239,9 +243,9 @@ public final class OrbController {
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         let collector = PromiseCollector(expected: promises.count, completion: completion)
         let queue = OperationQueue()
-        for promise in promises {
+        for (index, promise) in promises.enumerated() {
             promise.receivePromisedFiles(atDestination: base, options: [:], operationQueue: queue) { url, error in
-                collector.add(error == nil ? url : nil)
+                collector.add(error == nil ? url : nil, at: index)
             }
         }
     }
@@ -294,24 +298,31 @@ public final class OrbController {
     }
 }
 
-/// Collects file-promise results from a background queue and reports once.
+/// Collects file-promise results from a background queue and reports once,
+/// in the order the files were dragged (promises finish in any order, and
+/// Combine PDF or Join Audio depend on it).
 private final class PromiseCollector: @unchecked Sendable {
     private let lock = NSLock()
-    private var urls: [URL] = []
+    private var slots: [URL?]
+    private var answered: [Bool]
     private var remaining: Int
     private let completion: @MainActor ([URL]) -> Void
 
     init(expected: Int, completion: @escaping @MainActor ([URL]) -> Void) {
+        slots = Array(repeating: nil, count: expected)
+        answered = Array(repeating: false, count: expected)
         remaining = expected
         self.completion = completion
     }
 
-    func add(_ url: URL?) {
+    func add(_ url: URL?, at index: Int) {
         lock.lock()
-        if let url { urls.append(url) }
+        guard index < slots.count, !answered[index] else { lock.unlock(); return }
+        answered[index] = true
+        slots[index] = url
         remaining -= 1
         let done = remaining == 0
-        let result = urls
+        let result = slots.compactMap { $0 }
         lock.unlock()
         if done {
             let completion = self.completion
