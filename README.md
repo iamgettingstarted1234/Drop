@@ -5,18 +5,26 @@
 <p align="center"><b>Drop a file in the corner of your screen. Pick what it should become. Done.</b><br>
 A free, open-source file converter and compressor for macOS. Everything runs on your Mac, offline.</p>
 
+<h2 align="center"><a href="https://github.com/iamgettingstarted1234/Drop/releases/latest">Download for Mac</a></h2>
+
+<p align="center">Needs macOS 14 or later. Free. No account.</p>
+
+## Quick start
+
+1. **Install.** Open the downloaded `.dmg` and drag Ringdrop to Applications. The first time, double-click it, close the warning, then allow it in System Settings > Privacy & Security > **Open Anyway** (it is not notarized yet).
+2. **Drag a file** to the circle in the corner of your screen. A fan of choices opens, picked for what you are holding.
+3. **Let go on a choice.** The new file appears next to the original. The original is never changed.
+
+No dragging? Click the Ringdrop icon in the menu bar and choose files instead.
+
 <p align="center">
   <img src="docs/screenshots/fan-video.png" width="420" alt="The Ringdrop fan open over a video, with 'under 10 MB' highlighted">
   <img src="docs/screenshots/fan-photo-light.png" width="420" alt="The Ringdrop fan open over a photo in light mode, with 'under 100 KB' highlighted">
 </p>
 
-## How it works
+**New to Ringdrop? Read the step-by-step guide: [Ringdrop from A to Z](docs/GUIDE.md).** It covers install, every way to use it, what each choice does, settings and troubleshooting.
 
-1. A small target sits in a corner of your screen. It lights up as soon as you start dragging a file anywhere.
-2. Drag files onto it. A fan of choices opens around the corner, picked for what you are holding: a video gets *MP4, HEVC, ≤10 MB, GIF, MP3…*, a photo gets *JPG, ≤100 KB, No BG, Text…*
-3. Let go on a choice. The new file appears next to the original (`photo-100kb.jpg`). The original is never touched.
-
-Prefer the keyboard or a script? Every action is also a command: `ringdrop run image.under-100kb *.heic`.
+Prefer a script? Every action is also a command: `ringdrop run image.under-100kb *.heic`.
 
 ## Why Ringdrop
 
@@ -63,15 +71,28 @@ Your results will differ with your files and your Mac.
 
 ## Install
 
-Requirements: macOS 14 or later, Xcode 16 or later (Swift 6).
+Requirements: macOS 14 or later.
+
+### Option 1: download the app
+
+1. Download `Ringdrop-<version>.dmg` from the [latest release](https://github.com/iamgettingstarted1234/Drop/releases/latest).
+2. Open it and drag **Ringdrop** to **Applications**.
+3. The app is not notarized, so open it the first time: double-click it, close the warning, then System Settings > Privacy & Security > **Open Anyway** and confirm. (On macOS 14 only, right-click > **Open** also works.) Terminal: `xattr -dr com.apple.quarantine /Applications/Ringdrop.app`
+4. For video and audio: `brew install ffmpeg`. Images, PDFs, documents and archives need nothing else. WebP output needs `cwebp` or ffmpeg with libwebp.
+
+Full walkthrough with pictures: [docs/GUIDE.md](docs/GUIDE.md).
+
+### Option 2: build from source
+
+Requires Xcode 16 or later (Swift 6).
 
 ```bash
-git clone <this repo> ringdrop && cd ringdrop
-brew install ffmpeg webp        # video, audio and WebP (images, PDF, documents and archives need nothing)
+git clone https://github.com/iamgettingstarted1234/Drop.git ringdrop && cd ringdrop
+brew install ffmpeg webp        # video, audio and WebP
 scripts/build-app.sh --install  # builds Ringdrop.app and copies it to /Applications
 ```
 
-Open Ringdrop from Applications. It lives in the menu bar; the drop target appears in the bottom-right corner (change it in Settings). To get **Convert with Ringdrop** in Finder's right-click menu, enable it once in System Settings › Keyboard › Keyboard Shortcuts › Services.
+Ringdrop lives in the menu bar; the drop target appears in the bottom-right corner (change it in Settings). To get **Convert with Ringdrop** in Finder's right-click menu, enable it once in System Settings > Keyboard > Keyboard Shortcuts > Services.
 
 ### Command line
 
@@ -102,7 +123,7 @@ Each engine wraps the best tool macOS already has: ImageIO, Vision, PDFKit and C
 ## Development
 
 ```bash
-swift test                 # 55 tests: the engines on real generated files, plus UI geometry and snapshots
+swift test                 # 58 tests: the engines on real generated files, plus UI geometry and snapshots
 scripts/build-app.sh       # build/Ringdrop.app
 ```
 

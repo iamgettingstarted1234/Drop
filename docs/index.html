@@ -119,6 +119,10 @@ nav .links a:hover{color:var(--ink);background:var(--panel)}
 .row.hero-row .t{color:var(--blue-hi)}
 .note{color:var(--soft);font-size:15px;margin-top:28px}
 
+.ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:48px}
+.way{background:var(--panel);border-radius:22px;padding:24px 26px;display:grid;gap:6px}
+.way b{font:600 18px var(--display);color:var(--ink)}
+.way span{color:var(--soft);font-size:15.5px}
 .kinds{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin-top:64px}
 .kind{background:var(--panel);border-radius:26px;padding:clamp(22px,2.4vw,36px);grid-column:span 2}
 .kind:nth-child(1),.kind:nth-child(2){grid-column:span 3;background:var(--raised)}
@@ -194,14 +198,14 @@ footer .wrap{display:flex;gap:8px 32px;flex-wrap:wrap;justify-content:space-betw
 
 <nav><div class="wrap">
   <a class="brand" href="#top"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="9" fill="#262a33"/><circle cx="21" cy="21" r="5" fill="#f2f4f8"/><circle cx="21" cy="21" r="2.4" fill="none" stroke="#0a6cd9" stroke-width="1.6"/><circle cx="10" cy="20" r="2.3" fill="#3fd07f"/><circle cx="12" cy="12" r="2.3" fill="#52a8ff"/><circle cx="20" cy="8.5" r="2.3" fill="#ff9f43"/></svg>Ringdrop</a>
-  <div class="links"><a href="#how">How it works</a><a href="#speed">Speed</a><a href="#features">Features</a><a href="#compare">Compare</a><a href="#architecture">Architecture</a><a href="#install">Install</a></div>
+  <div class="links"><a href="#how">How it works</a><a href="#ways">Ways to use</a><a href="#speed">Speed</a><a href="#features">Features</a><a href="#compare">Compare</a><a href="#architecture">Architecture</a><a href="#install">Install</a></div>
 </div></nav>
 
 <header class="band hero" id="top"><div class="wrap">
   <div>
     <h1 class="rv">Drop a file in the corner. Pick what it becomes.</h1>
     <p class="lead rv" style="--d:1">A free, open-source converter for the Mac. Everything runs offline, on your own hardware.</p>
-    <div class="cta rv" style="--d:2"><a class="btn primary" href="#install">Build it from source</a><a class="btn ghost" href="#how">How it works</a></div>
+    <div class="cta rv" style="--d:2"><a class="btn primary" href="https://github.com/iamgettingstarted1234/Drop/releases/latest">Download for Mac</a><a class="btn ghost" href="#how">How it works</a></div>
     <div class="facts rv" style="--d:3">
       <div><b>0</b>network requests</div>
       <div><b>60+</b>formats</div>
@@ -226,13 +230,26 @@ footer .wrap{display:flex;gap:8px 32px;flex-wrap:wrap;justify-content:space-betw
     <p class="lead sub rv" style="--d:1">It lights up as soon as you start dragging a file anywhere. Let go on a choice and the new file lands next to the original, which is never touched.</p>
     <ol class="rv" style="--d:2">
       <li><span class="n"><i></i></span><div><b>Drag a file to the corner</b><span>A target sits quietly in a corner of your screen.</span></div></li>
-      <li><span class="n"><i></i></span><div><b>The fan opens around it</b><span>A video gets MP4, HEVC, ≤10 MB, GIF, MP3. A photo gets JPG, ≤100 KB, No BG, Text.</span></div></li>
-      <li><span class="n"><i></i></span><div><b>Let go on a choice</b><span>The result appears beside the original, as <code>photo-100kb.jpg</code>.</span></div></li>
+      <li><span class="n"><i></i></span><div><b>Choices pop out around it</b><span>A video gets MP4, smaller, under 10 MB, GIF, MP3. A photo gets JPG, under 100 KB, Cut out, Get text.</span></div></li>
+      <li><span class="n"><i></i></span><div><b>Let go on one, or let go and click</b><span>The result appears beside the original, as <code>photo-100kb.jpg</code>. Click the circle to see it.</span></div></li>
     </ol>
   </div>
   <div class="shots">
     <figure class="rv" style="--d:1"><img src="screenshots/fan-video.png" width="874" height="874" alt="The Ringdrop fan open over a video, with the under 10 MB choice highlighted" loading="lazy"><figcaption>Over a video, with under 10 MB highlighted.</figcaption></figure>
     <figure class="rv" style="--d:2"><img src="screenshots/fan-photo.png" width="874" height="874" alt="The Ringdrop fan open over a photo, with the under 100 KB choice highlighted" loading="lazy"><figcaption>Over a photo, with under 100 KB highlighted.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band" id="ways"><div class="wrap">
+  <h2 class="rv">Use it the way you like</h2>
+  <p class="lead sub rv" style="--d:1">Dragging to the corner is the quickest way, but it is not the only one.</p>
+  <div class="ways rv" style="--d:2">
+    <div class="way"><b>Drag to the corner</b><span>Drop on a choice, or drop on the circle and click one.</span></div>
+    <div class="way"><b>Drop on the menu bar icon</b><span>The menu opens with every choice, each explained in a line.</span></div>
+    <div class="way"><b>Click and choose</b><span>Click the menu bar icon, then click the drop zone to pick files.</span></div>
+    <div class="way"><b>Right-click in Finder</b><span>Services, then Convert with Ringdrop.</span></div>
+    <div class="way"><b>Open With</b><span>Right-click any file, Open With, Ringdrop.</span></div>
+    <div class="way"><b>Command line</b><span><code>ringdrop run image.under-100kb *.heic</code> for scripts and batches.</span></div>
   </div>
 </div></section>
 
@@ -276,8 +293,9 @@ footer .wrap{display:flex;gap:8px 32px;flex-wrap:wrap;justify-content:space-betw
 </div></section>
 
 <section class="band" id="install"><div class="wrap">
-  <h2 class="rv">Build it in a minute</h2>
-  <p class="lead sub rv" style="--d:1">Needs macOS 14 or later and Xcode 16 (Swift 6). ffmpeg is only needed for video and audio.</p>
+  <h2 class="rv">Get it in a minute</h2>
+  <p class="lead sub rv" style="--d:1">For macOS 14 or later on Apple Silicon. <a href="https://github.com/iamgettingstarted1234/Drop/releases/latest">Download the DMG</a>, open it and drag Ringdrop to Applications. The app is not notarized by Apple, so the first time, open it once and then click Open Anyway in System Settings, Privacy &amp; Security. Video and audio also need <code>brew install ffmpeg</code>.</p>
+  <p class="lead sub rv" style="--d:1">Prefer to build it yourself? It needs Xcode 16 (Swift 6):</p>
   <div class="install rv" style="--d:2">
     <div class="code"><header>App<button type="button" data-copy="a" aria-label="Copy the app install commands">Copy</button></header><pre id="a">brew install ffmpeg webp
 scripts/build-app.sh --install
