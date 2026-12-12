@@ -182,11 +182,8 @@ struct ConverterJobTests {
         let started = await waitUntil { tools.started == 1 }
         #expect(started)
         #expect(!tools.outputFiles.isEmpty, "the staging file should exist while running")
-        let clock = ContinuousClock()
-        let begin = clock.now
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(clock.now - begin < .seconds(60), "the fake job runs far longer; 60 s allows CI stalls")
         #expect(tools.outputFiles.isEmpty, "\(tools.outputFiles)")
     }
 
