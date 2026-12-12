@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import Testing
 @testable import RingdropCore
 
@@ -142,6 +143,15 @@ struct PDFTests {
         let result = try await f.run("pdf.compress-strong", [scan])
         #expect(result.savings > 0.3)
         #expect(PDFFixture.pageCount(result.outputs[0]) == 3)
+    }
+
+    @Test func compressionKeepsVectorText() async throws {
+        let f = try Fixtures()
+        let report = try f.illustratedPDF()
+        let result = try await f.run("pdf.compress", [report])
+        #expect(result.savings > 0.3)
+        let text = PDFDocument(url: result.outputs[0])?.string ?? ""
+        #expect(text.contains("sharp vector text survives compression"))
     }
 
     @Test func pagesToImages() async throws {

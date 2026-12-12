@@ -3,19 +3,68 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import PDFKit
+import Quartz
 
 /// PDF work on PDFKit and Core Graphics. Page rendering runs on every core.
 enum PDFEngine {
     // MARK: Compress
 
-    /// Re-renders each page as a JPEG at a lower resolution. Works best on scans and
-    /// image-heavy PDFs. If the result is not smaller, nothing is written.
+    /// PDFs with a text layer keep their text and vector art untouched; only the
+    /// embedded pictures are recompressed. Scans (pages that are just images) are
+    /// re-rendered as JPEG pages. If the result is not smaller, nothing is written.
     static func compress(_ input: URL, level: PDFCompression, ctx: JobContext) throws -> String? {
-        let pages = try renderAll(input, dpi: level.dpi, ctx: ctx) { image in
-            try ImageEngine.encode(image, as: .jpeg, quality: level.quality, metadata: nil)
-        }
+        guard let document = PDFDocument(url: input) else { throw ConversionError.cannotRead(input) }
+        if document.isLocked { throw ConversionError.failed("\(input.lastPathComponent) is password-protected") }
         let staging = ctx.temporaryURL(ext: "pdf")
-        guard let context = CGContext(staging as CFURL, mediaBox: nil, nil) else {
+        let note: String
+
+        if hasTextLayer(document) {
+            ctx.progress(0.3)
+            guard let filter = imageFilter(level),
+                  document.write(to: staging, withOptions: [PDFDocumentWriteOption(rawValue: "QuartzFilter"): filter])
+            else { throw ConversionError.failed("Could not write PDF") }
+            note = "Text and vector graphics kept sharp; images recompressed"
+        } else {
+            let pages = try renderAll(input, dpi: level.dpi, ctx: ctx) { image in
+                try ImageEngine.encode(image, as: .jpeg, quality: level.quality, metadata: nil)
+            }
+            try writeImagePDF(pages, to: staging)
+            note = "\(pages.count) scanned page\(pages.count == 1 ? "" : "s") at \(Int(level.dpi)) dpi"
+        }
+
+        let before = input.fileSize, after = staging.fileSize
+        guard after > 0, after < before * 95 / 100 else {
+            throw ConversionError.alreadyOptimal("\(input.lastPathComponent) is already well compressed")
+        }
+        let output = ctx.output(for: input, suffix: level == .balanced ? "compressed" : "small", ext: "pdf")
+        try FileManager.default.moveItem(at: staging, to: output)
+        return note
+    }
+
+    /// A Quartz filter (what Preview's "Reduce File Size" uses) that only touches
+    /// embedded images: JPEG at the level's quality, downsampled to its dpi.
+    private static func imageFilter(_ level: PDFCompression) -> QuartzFilter? {
+        let scale: [String: Any] = ["ImageResolution": Int(level.dpi), "ImageScaleInterpolate": true,
+                                    "ImageSizeMax": 4096, "ImageSizeMin": 0]
+        let image: [String: Any] = ["Compression Quality": level.quality, "ImageCompression": "ImageJPEGCompress",
+                                    "ImageScaleSettings": scale]
+        return QuartzFilter(properties: [
+            "Domains": ["Applications": true], "FilterType": 1, "Name": "Ringdrop",
+            "FilterData": ["ColorSettings": ["ImageSettings": image]],
+        ])
+    }
+
+    /// True when the first pages carry real text (not a scan).
+    static func hasTextLayer(_ document: PDFDocument) -> Bool {
+        for index in 0..<min(document.pageCount, 8) {
+            let text = document.page(at: index)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if text.count >= 20 { return true }
+        }
+        return false
+    }
+
+    private static func writeImagePDF(_ pages: [RenderedPage], to url: URL) throws {
+        guard let context = CGContext(url as CFURL, mediaBox: nil, nil) else {
             throw ConversionError.failed("Could not create PDF")
         }
         for page in pages {
@@ -28,21 +77,13 @@ enum PDFEngine {
             context.endPDFPage()
         }
         context.closePDF()
-
-        let before = input.fileSize, after = staging.fileSize
-        guard after > 0, after < before * 95 / 100 else {
-            throw ConversionError.alreadyOptimal("\(input.lastPathComponent) is already well compressed")
-        }
-        let output = ctx.output(for: input, suffix: level == .balanced ? "compressed" : "small", ext: "pdf")
-        try FileManager.default.moveItem(at: staging, to: output)
-        return "\(pages.count) pages at \(Int(level.dpi)) dpi"
     }
 
     // MARK: Convert
 
     static func toImages(_ input: URL, format: ImageFormat, ctx: JobContext) throws -> String? {
         let quality = format.isLossy ? 0.9 : nil
-        let pages = try renderAll(input, dpi: 200, ctx: ctx) { image in
+        let pages = try renderAll(input, dpi: 300, ctx: ctx) { image in
             try ImageEngine.encode(image, as: format, quality: quality, metadata: nil)
         }
         if pages.count == 1 {

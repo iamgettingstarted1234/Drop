@@ -83,6 +83,25 @@ final class Fixtures {
         return url
     }
 
+    /// A text page with a large photo on it, like a report or a brochure.
+    func illustratedPDF(_ name: String = "report.pdf") throws -> URL {
+        let url = dir.appendingPathComponent(name)
+        let photo = try ImageEngine.load(try self.photo("figure.png", width: 2400, height: 1600)).image
+        var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let context = CGContext(url as CFURL, mediaBox: &box, nil)!
+        context.beginPDFPage(nil)
+        context.draw(photo, in: CGRect(x: 60, y: 300, width: 475, height: 317))
+        let line = CTLineCreateWithAttributedString(NSAttributedString(
+            string: "Quarterly report: sharp vector text survives compression.",
+            attributes: [.font: NSFont.systemFont(ofSize: 16)]))
+        context.textPosition = CGPoint(x: 60, y: 700)
+        CTLineDraw(line, context)
+        context.endPDFPage()
+        context.closePDF()
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("figure.png"))
+        return url
+    }
+
     func textPDF(_ name: String = "text.pdf", pages: Int = 2) throws -> URL {
         var urls: [URL] = []
         for page in 1...pages {

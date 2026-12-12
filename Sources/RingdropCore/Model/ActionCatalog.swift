@@ -108,9 +108,9 @@ public struct ActionCatalog: Sendable {
 
     private func pdfActions(count: Int) -> [Action] {
         var list = [
-            Action(id: "pdf.compress", title: "Smaller", detail: "Compress (150 dpi, good for sharing)",
+            Action(id: "pdf.compress", title: "Smaller", detail: "Compress; text stays sharp, images recompressed",
                    symbol: "arrow.down.right.and.arrow.up.left", group: .shrink, operation: .pdfCompress(.balanced)),
-            Action(id: "pdf.compress-strong", title: "Smallest", detail: "Compress hard (100 dpi, for upload limits)",
+            Action(id: "pdf.compress-strong", title: "Smallest", detail: "Compress harder for upload limits; text stays sharp",
                    symbol: "arrow.down.right.and.arrow.up.left", group: .shrink, operation: .pdfCompress(.strong)),
             Action(id: "pdf.jpg", title: "JPG", detail: "Each page as a JPG image",
                    symbol: "photo.on.rectangle", group: .convert, operation: .pdfToImages(.jpeg)),

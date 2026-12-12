@@ -104,6 +104,8 @@ public enum ArchiveFormat: String, Sendable, Codable, CaseIterable {
 public enum PDFCompression: String, Sendable, Codable {
     case balanced, strong
 
-    var dpi: CGFloat { self == .balanced ? 150 : 100 }
-    var quality: Double { self == .balanced ? 0.62 : 0.42 }
+    /// Resolution and JPEG quality for pictures in the PDF. Text and vector
+    /// art are never rasterised unless the whole page is a scan.
+    var dpi: CGFloat { self == .balanced ? 200 : 150 }
+    var quality: Double { self == .balanced ? 0.8 : 0.6 }
 }
