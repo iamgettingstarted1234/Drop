@@ -236,7 +236,7 @@ public struct ActionCatalog: Sendable {
 
     static func videoUnder(_ bytes: Int) -> Action {
         Action(id: "video.under-\(ByteFormat.suffix(bytes))", title: "≤\(ByteFormat.target(bytes))",
-               detail: "Shrink to under \(ByteFormat.target(bytes)), guaranteed",
+               detail: "Shrink to under \(ByteFormat.target(bytes)), size checked",
                symbol: "arrow.down.right.and.arrow.up.left", group: .shrink, operation: .videoUnder(bytes: bytes))
     }
 

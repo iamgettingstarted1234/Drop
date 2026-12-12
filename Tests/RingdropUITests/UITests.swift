@@ -153,16 +153,22 @@ struct SnapshotTests {
     let capabilities = Capabilities.detect()
     var catalog: ActionCatalog { ActionCatalog(capabilities: capabilities) }
 
-    func render<V: View>(_ view: V, size: CGSize, name: String) throws -> URL {
+    func render<V: View>(_ view: V, size: CGSize, name: String, scheme: ColorScheme = .dark) throws -> URL {
         try FileManager.default.createDirectory(at: Self.output, withIntermediateDirectories: true)
         let framed = view
             .environment(\.solidSurfaces, true)
-            .environment(\.colorScheme, .dark)
+            .environment(\.colorScheme, scheme)
             .frame(width: size.width, height: size.height)
-            .background(Wallpaper())
+            .background(Wallpaper(scheme: scheme))
         let renderer = ImageRenderer(content: framed)
         renderer.scale = 2
-        let image = try #require(renderer.nsImage)
+        // Theme colours resolve through NSAppearance, so pin it instead of
+        // inheriting whatever this Mac is set to.
+        var rendered: NSImage?
+        NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
+            rendered = renderer.nsImage
+        }
+        let image = try #require(rendered)
         let tiff = try #require(image.tiffRepresentation)
         let rep = try #require(NSBitmapImageRep(data: tiff))
         let url = Self.output.appendingPathComponent("\(name).png")
@@ -170,7 +176,7 @@ struct SnapshotTests {
         return url
     }
 
-    func fan(for files: [String], hovered: Int?, name: String) throws {
+    func fan(for files: [String], hovered: Int?, name: String, scheme: ColorScheme = .dark) throws {
         let urls = files.map { URL(fileURLWithPath: "/tmp/\($0)") }
         let model = OrbModel()
         model.actions = catalog.actions(for: urls)
@@ -182,13 +188,14 @@ struct SnapshotTests {
         model.dragSummary = files.count == 1 ? "\(files[0]) · 48.2 MB" : "\(files.count) files · 31.7 MB"
         let store = JobStore(converter: Converter(capabilities: capabilities), maxConcurrent: 1)
         let size = model.layout.size
-        let url = try render(OrbRootView(model: model, store: store, onClick: {}), size: CGSize(width: size, height: size), name: name)
+        let url = try render(OrbRootView(model: model, store: store, onClick: {}), size: CGSize(width: size, height: size), name: name, scheme: scheme)
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
     @Test func videoFan() throws { try fan(for: ["holiday.mov"], hovered: 3, name: "fan-video") }
     @Test func photoFan() throws { try fan(for: ["IMG_4417.HEIC"], hovered: 4, name: "fan-photo") }
     @Test func pdfFan() throws { try fan(for: ["contract.pdf"], hovered: 0, name: "fan-pdf") }
+    @Test func photoFanLight() throws { try fan(for: ["IMG_4417.HEIC"], hovered: 4, name: "fan-photo-light", scheme: .light) }
     @Test func mixedFan() throws { try fan(for: ["scan.pdf", "receipt.jpg", "notes.md"], hovered: 0, name: "fan-mixed") }
 
     @Test func idleOrb() throws {
@@ -209,8 +216,15 @@ struct SnapshotTests {
 
 /// A calm dark backdrop so snapshots look like a desktop corner.
 private struct Wallpaper: View {
+    var scheme: ColorScheme = .dark
+
     var body: some View {
-        LinearGradient(colors: [Color(red: 0.13, green: 0.15, blue: 0.2), Color(red: 0.06, green: 0.07, blue: 0.09)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
+        if scheme == .dark {
+            LinearGradient(colors: [Color(red: 0.13, green: 0.15, blue: 0.2), Color(red: 0.06, green: 0.07, blue: 0.09)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        } else {
+            LinearGradient(colors: [Color(red: 0.86, green: 0.89, blue: 0.94), Color(red: 0.72, green: 0.77, blue: 0.85)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
     }
 }
