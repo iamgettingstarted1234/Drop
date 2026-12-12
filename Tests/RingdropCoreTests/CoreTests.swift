@@ -113,7 +113,10 @@ struct ImageTests {
     @Test func convertsToEveryWritableFormat() async throws {
         let f = try Fixtures()
         let photo = try f.photo(width: 800, height: 600)
-        for id in ["image.png", "image.heic", "image.avif"] {
+        // GitHub's macOS runners can't write AVIF, so only test it where this Mac can.
+        var ids = ["image.png", "image.heic"]
+        if Fixtures.capabilities.canWrite(.avif) { ids.append("image.avif") }
+        for id in ids {
             let result = try await f.run(id, [photo])
             #expect(imageSize(result.outputs[0]) == (800, 600), "\(id)")
         }
