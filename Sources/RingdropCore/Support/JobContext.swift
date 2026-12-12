@@ -130,7 +130,14 @@ final class JobContext: @unchecked Sendable {
                 )
                 OutputNamer.release([destination])
             }
-            try fm.moveItem(at: item.staging, to: destination)
+            do {
+                try fm.moveItem(at: item.staging, to: destination)
+            } catch {
+                // All or nothing: take back what was moved and drop the rest of the staging files.
+                for moved in results { try? fm.removeItem(at: moved) }
+                for left in items { try? fm.removeItem(at: left.staging) }
+                throw error
+            }
             results.append(destination)
         }
         return results
