@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg and cwebp
+        run: brew install ffmpeg webp
+      - name: Show tools
+        run: swift run ringdrop doctor
+      - name: Test
+        run: swift test
+      - name: Build the app bundle
+        run: scripts/build-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ringdrop.app
+          path: build/Ringdrop.app
