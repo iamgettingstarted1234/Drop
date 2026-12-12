@@ -10,6 +10,11 @@ public struct MediaInfo: Sendable {
     public var audioCodec: String?
     /// 10-bit or higher video (HDR from iPhones, ProRes, etc.).
     public var tenBit: Bool = false
+    /// Display rotation in degrees, counter-clockwise, as stored in the file.
+    public var rotation: Int = 0
+    /// Bit depth of lossless audio (0 when unknown or lossy).
+    public var audioBits: Int = 0
+    public var sampleRate: Int = 0
 }
 
 /// Thin wrapper around the ffmpeg and ffprobe binaries.
@@ -50,7 +55,11 @@ public struct FFmpeg: Sendable {
         let audio = streams.first { ($0["codec_type"] as? String) == "audio" }
         var width = video?["width"] as? Int ?? 0
         var height = video?["height"] as? Int ?? 0
-        if Self.rotation(of: video) % 180 != 0 { swap(&width, &height) }
+        let rotation = Self.rotation(of: video)
+        if rotation % 180 != 0 { swap(&width, &height) }
+        let pixelFormat = (video?["pix_fmt"] as? String) ?? ""
+        let rawBits = Int(audio?["bits_per_raw_sample"] as? String ?? "") ?? 0
+        let sampleBits = audio?["bits_per_sample"] as? Int ?? 0
         return MediaInfo(
             duration: Double(format["duration"] as? String ?? "") ?? 0,
             hasVideo: video != nil,
@@ -59,8 +68,10 @@ public struct FFmpeg: Sendable {
             height: height,
             videoCodec: video?["codec_name"] as? String,
             audioCodec: audio?["codec_name"] as? String,
-            tenBit: ((video?["pix_fmt"] as? String) ?? "").contains("10")
-                || ((video?["pix_fmt"] as? String) ?? "").contains("12")
+            tenBit: pixelFormat.contains("10") || pixelFormat.contains("12"),
+            rotation: rotation,
+            audioBits: max(rawBits, sampleBits),
+            sampleRate: Int(audio?["sample_rate"] as? String ?? "") ?? 0
         )
     }
 
@@ -68,11 +79,12 @@ public struct FFmpeg: Sendable {
         guard let stream else { return 0 }
         if let sideData = stream["side_data_list"] as? [[String: Any]] {
             for item in sideData {
-                if let r = item["rotation"] as? Int { return abs(r) }
-                if let r = item["rotation"] as? Double { return abs(Int(r)) }
+                if let r = item["rotation"] as? Int { return r }
+                if let r = item["rotation"] as? Double { return Int(r.rounded()) }
             }
         }
-        if let tags = stream["tags"] as? [String: Any], let r = Int(tags["rotate"] as? String ?? "") { return abs(r) }
+        // The legacy tag is clockwise; side data is counter-clockwise.
+        if let tags = stream["tags"] as? [String: Any], let r = Int(tags["rotate"] as? String ?? "") { return -r }
         return 0
     }
 

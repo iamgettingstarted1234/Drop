@@ -68,7 +68,7 @@ enum MediaEngine {
             }
             let height = targetHeight(for: videoBitrate, source: info.height)
             var args = ["-i", input.path, "-map", "0:v:0", "-map", "0:a:0?"]
-            if height < info.height { args += ["-vf", "scale=-2:\(height)"] }
+            if height < info.height { args += ["-vf", "scale=-2:\(height):flags=lanczos"] }
             args += bitrateVideoArgs(Int(videoBitrate), ff: ff)
             args += info.hasAudio ? ["-c:a", ff.has("aac_at") ? "aac_at" : "aac", "-b:a", "\(Int(audioBitrate))", "-ac", "2"] : ["-an"]
             args += ["-movflags", "+faststart", output.path]
@@ -91,8 +91,9 @@ enum MediaEngine {
             throw ConversionError.alreadyOptimal("\(input.lastPathComponent) is already \(info.height)p or smaller")
         }
         let output = ctx.output(for: input, suffix: "\(height)p", ext: "mp4")
-        try await ff.run(["-i", input.path, "-map", "0:v:0", "-map", "0:a?", "-vf", "scale=-2:\(height)"]
-            + videoArgs(.h264, ff: ff) + audioArgsForMP4(info, ff: ff) + ["-movflags", "+faststart", output.path],
+        // 10-bit (HDR) sources stay 10-bit as HEVC rather than being cut to 8-bit H.264.
+        try await ff.run(["-i", input.path, "-map", "0:v:0", "-map", "0:a?", "-vf", "scale=-2:\(height):flags=lanczos"]
+            + videoArgs(info.tenBit ? .hevc : .h264, ff: ff, tenBit: info.tenBit) + audioArgsForMP4(info, ff: ff) + ["-movflags", "+faststart", output.path],
             duration: info.duration) { ctx.progress($0) }
         return nil
     }
@@ -115,7 +116,7 @@ enum MediaEngine {
         let info = try await ff.probe(input)
         guard info.hasAudio else { throw ConversionError.failed("\(input.lastPathComponent) has no audio track") }
         let output = ctx.output(for: input, suffix: nil, ext: format.fileExtension)
-        try await ff.run(["-i", input.path, "-map", "0:a:0", "-vn"] + audioArgs(format, sourceCodec: info.audioCodec, ff: ff) + [output.path],
+        try await ff.run(["-i", input.path, "-map", "0:a:0", "-vn"] + audioArgs(format, sourceCodec: info.audioCodec, bits: info.audioBits, ff: ff) + [output.path],
                          duration: info.duration) { ctx.progress($0) }
         return nil
     }
@@ -137,9 +138,20 @@ enum MediaEngine {
         return "Frame at \(time)s"
     }
 
+    /// Turns the video 90° clockwise. MP4 and MOV files only get a new display
+    /// rotation (instant, no re-encode); other containers are re-encoded.
     static func rotateVideo(_ input: URL, ctx: JobContext) async throws -> String? {
         let ff = try ctx.ffmpeg()
         let info = try await ff.probe(input)
+        let ext = input.pathExtension.lowercased()
+        if ["mp4", "mov", "m4v"].contains(ext) {
+            var angle = (info.rotation - 90) % 360
+            if angle <= -180 { angle += 360 }
+            let output = ctx.output(for: input, suffix: "rotated", ext: ext)
+            try await ff.run(["-display_rotation:v:0", "\(angle)", "-i", input.path, "-map", "0", "-c", "copy", output.path],
+                             duration: info.duration) { ctx.progress($0) }
+            return "Rotated without re-encoding"
+        }
         let output = ctx.output(for: input, suffix: "rotated", ext: "mp4")
         let codec: VideoCodec = info.videoCodec == "hevc" ? .hevc : .h264
         try await ff.run(["-i", input.path, "-map", "0:v:0", "-map", "0:a?", "-vf", "transpose=1"]
@@ -156,7 +168,7 @@ enum MediaEngine {
         guard info.hasAudio else { throw ConversionError.cannotRead(input) }
         let output = ctx.output(for: input, suffix: nil, ext: format.fileExtension)
         try await ff.run(["-i", input.path, "-map", "0:a:0", "-vn", "-map_metadata", "0"]
-            + audioArgs(format, sourceCodec: info.audioCodec, ff: ff) + [output.path],
+            + audioArgs(format, sourceCodec: info.audioCodec, bits: info.audioBits, ff: ff) + [output.path],
             duration: info.duration) { ctx.progress($0) }
         return nil
     }
@@ -179,16 +191,22 @@ enum MediaEngine {
         let format = AudioFormat(fileExtension: input.pathExtension) ?? .m4a
         let output = ctx.output(for: input, suffix: "normalized", ext: format.fileExtension)
         let filter = "loudnorm=\(target):measured_I=\(i):measured_TP=\(tp):measured_LRA=\(lra):measured_thresh=\(thresh):offset=\(offset):linear=true"
-        try await ff.run(["-i", input.path, "-map", "0:a:0", "-vn", "-af", filter, "-ar", "48000"]
-            + audioArgs(format, sourceCodec: nil, ff: ff) + [output.path],
+        // loudnorm resamples to 192 kHz internally; go back to the source rate.
+        let rate = info.sampleRate > 0 ? info.sampleRate : 48000
+        try await ff.run(["-i", input.path, "-map", "0:a:0", "-vn", "-af", filter, "-ar", "\(rate)"]
+            + audioArgs(format, sourceCodec: nil, bits: info.audioBits, ff: ff) + [output.path],
             duration: info.duration) { ctx.progress(0.5 + $0 * 0.5) }
         return "From \(i) LUFS to -16 LUFS"
     }
 
     static func join(_ inputs: [URL], ctx: JobContext) async throws -> String? {
         let ff = try ctx.ffmpeg()
-        var total = 0.0
-        for input in inputs { total += try await ff.probe(input).duration }
+        var total = 0.0, bits = 0
+        for input in inputs {
+            let info = try await ff.probe(input)
+            total += info.duration
+            bits = max(bits, info.audioBits)
+        }
         let format = AudioFormat(fileExtension: inputs[0].pathExtension) ?? .m4a
         let output = ctx.output(for: inputs[0], suffix: "joined", ext: format.fileExtension)
         var args: [String] = []
@@ -198,7 +216,7 @@ enum MediaEngine {
             filter += "[\(index):a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a\(index)];"
         }
         filter += inputs.indices.map { "[a\($0)]" }.joined() + "concat=n=\(inputs.count):v=0:a=1[out]"
-        try await ff.run(args + ["-filter_complex", filter, "-map", "[out]"] + audioArgs(format, sourceCodec: nil, ff: ff) + [output.path],
+        try await ff.run(args + ["-filter_complex", filter, "-map", "[out]"] + audioArgs(format, sourceCodec: nil, bits: bits, ff: ff) + [output.path],
                          duration: total) { ctx.progress($0) }
         return "\(inputs.count) files, \(Int(total.rounded())) seconds"
     }
@@ -236,25 +254,29 @@ enum MediaEngine {
         return ["-c:a", ff.has("aac_at") ? "aac_at" : "aac", "-b:a", "192k"]
     }
 
-    static func audioArgs(_ format: AudioFormat, sourceCodec: String?, ff: FFmpeg) -> [String] {
-        switch format {
+    /// Copies the stream when it is already in the target codec; keeps 24-bit
+    /// depth for lossless targets when the source has it.
+    static func audioArgs(_ format: AudioFormat, sourceCodec: String?, bits: Int = 0, ff: FFmpeg) -> [String] {
+        let deep = bits > 16
+        return switch format {
         case .mp3:
             sourceCodec == "mp3" ? ["-c:a", "copy"] : ["-c:a", ff.has("libmp3lame") ? "libmp3lame" : "mp3", "-q:a", "0"]
         case .m4a:
-            sourceCodec == "aac" ? ["-c:a", "copy"] : ["-c:a", ff.has("aac_at") ? "aac_at" : "aac", "-b:a", "256k"]
+            ["aac", "alac"].contains(sourceCodec ?? "") ? ["-c:a", "copy"] : ["-c:a", ff.has("aac_at") ? "aac_at" : "aac", "-b:a", "256k"]
         case .wav:
-            ["-c:a", "pcm_s16le"]
+            ["-c:a", deep ? "pcm_s24le" : "pcm_s16le"]
         case .aiff:
-            ["-c:a", "pcm_s16be"]
+            ["-c:a", deep ? "pcm_s24be" : "pcm_s16be"]
         case .flac:
-            ["-c:a", "flac", "-compression_level", "8"]
+            sourceCodec == "flac" ? ["-c:a", "copy"]
+                : ["-c:a", "flac", "-compression_level", "8"] + (deep ? ["-sample_fmt", "s32"] : [])
         case .opus:
-            ["-c:a", ff.has("libopus") ? "libopus" : "opus", "-b:a", "160k"]
+            sourceCodec == "opus" ? ["-c:a", "copy"] : ["-c:a", ff.has("libopus") ? "libopus" : "opus", "-b:a", "160k"]
         }
     }
 
     private static func targetHeight(for videoBitrate: Double, source: Int) -> Int {
-        let ladder: [(minBitrate: Double, height: Int)] = [(4_000_000, 1080), (1_800_000, 720), (800_000, 540), (400_000, 360), (0, 240)]
+        let ladder: [(minBitrate: Double, height: Int)] = [(14_000_000, 2160), (8_000_000, 1440), (4_000_000, 1080), (1_800_000, 720), (800_000, 540), (400_000, 360), (0, 240)]
         let height = ladder.first { videoBitrate >= $0.minBitrate }?.height ?? 240
         return source > 0 ? min(source, height) : height
     }

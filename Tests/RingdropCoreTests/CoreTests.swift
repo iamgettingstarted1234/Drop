@@ -327,6 +327,40 @@ struct ArchiveTests {
 
 @Suite("Video and audio", .enabled(if: hasFFmpeg))
 struct MediaTests {
+    @Test func rotateIsLossless() async throws {
+        let f = try Fixtures()
+        let clip = try await f.media("wide.mp4", seconds: 1, size: "640x360")
+        let result = try await f.run("video.rotate", [clip])
+        #expect(result.note == "Rotated without re-encoding")
+        #expect(result.outputs[0].pathExtension == "mp4")
+        let info = try await Fixtures.capabilities.ffmpeg!.probe(result.outputs[0])
+        #expect(info.width == 360 && info.height == 640)
+    }
+
+    @Test func keeps24BitAudio() async throws {
+        let f = try Fixtures()
+        let ff = Fixtures.capabilities.ffmpeg!
+        let flac = f.dir.appendingPathComponent("master.flac")
+        try await ff.run(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=96000:duration=1",
+                          "-c:a", "flac", "-sample_fmt", "s32", flac.path], duration: nil) { _ in }
+        let wav = try await f.run("audio.wav", [flac]).outputs[0]
+        let info = try await ff.probe(wav)
+        #expect(info.audioBits == 24)
+        #expect(info.sampleRate == 96000)
+    }
+
+    @Test func copiesAudioAlreadyInTargetCodec() async throws {
+        let f = try Fixtures()
+        let ff = Fixtures.capabilities.ffmpeg!
+        guard ff.has("libopus") else { return }
+        let opus = f.dir.appendingPathComponent("voice.ogg")
+        try await ff.run(["-f", "lavfi", "-i", "sine=frequency=300:duration=2", "-c:a", "libopus", "-b:a", "64k", opus.path],
+                         duration: nil) { _ in }
+        let out = try await f.run("audio.opus", [opus]).outputs[0]
+        // A stream copy keeps the 64 kbps bitrate; a re-encode would go to 160 kbps.
+        #expect(out.fileSize < opus.fileSize * 3 / 2)
+    }
+
     @Test func remuxIsLossless() async throws {
         let f = try Fixtures()
         let mp4 = try await f.media("clip.mp4")
