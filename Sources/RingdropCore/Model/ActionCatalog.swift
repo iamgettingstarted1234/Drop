@@ -51,7 +51,10 @@ public struct ActionCatalog: Sendable {
         if wantsArchive && !(kinds == [.archive] && urls.count == 1) {
             result += archiveActions(includeDiskImage: kinds.contains(.folder) || urls.count > 1)
         }
-        return result
+        // Presets typed in Settings can repeat ("100kb, 100.4kb" are both
+        // under-100kb): keep the first of each id.
+        var seen = Set<String>()
+        return result.filter { seen.insert($0.id).inserted }
     }
 
     /// Every action, for `ringdrop actions --all` and for looking up ids.

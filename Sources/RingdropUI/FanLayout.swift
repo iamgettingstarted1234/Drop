@@ -12,7 +12,9 @@ struct FanLayout: Equatable {
     static let firstRadius: CGFloat = 112
     static let ringSpacing: CGFloat = 80
     static let minChipSpacing: CGFloat = 76
-    static let captionRoom: CGFloat = 84
+    /// Space past the outer chips for the caption: its tallest form (two-line
+    /// title, detail and hint) is about 89 pt, plus clearance on both sides.
+    static let captionRoom: CGFloat = 100
 
     let corner: ScreenCorner
     let size: CGFloat
@@ -111,7 +113,7 @@ struct FanLayout: Equatable {
     /// edge, where no chip can sit under it.
     var captionPoint: CGPoint {
         let half = Self.captionWidth / 2 + 8
-        let distance = outerRadius + Self.chipDiameter / 2 + 40
+        let distance = outerRadius + Self.chipDiameter / 2 + 50
         return CGPoint(x: corner.isRight ? size - half : half,
                        y: anchor.y + (corner.isTop ? distance : -distance))
     }

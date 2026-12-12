@@ -43,9 +43,10 @@ enum Theme {
     static let hover = Animation.spring(duration: 0.2, bounce: 0.35)
     static let fade = Animation.easeOut(duration: 0.16)
 
-    /// Stagger for chip `index`: one beat per ring, a smaller one along the ring.
+    /// Stagger for a chip: one beat per ring and a small step along it. The
+    /// step is small enough that a ring is fully out before the next begins.
     static func revealDelay(ring: Int, position: Int) -> Double {
-        Double(ring) * 0.05 + Double(position) * 0.018
+        Double(ring) * 0.06 + Double(position) * 0.009
     }
 }
 

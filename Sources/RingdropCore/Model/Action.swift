@@ -99,10 +99,17 @@ public enum ByteFormat {
         let s = text.lowercased().replacingOccurrences(of: " ", with: "")
         let units: [(String, Double)] = [("gb", 1e9), ("mb", 1e6), ("kb", 1e3), ("g", 1e9), ("m", 1e6), ("k", 1e3), ("b", 1)]
         for (unit, factor) in units where s.hasSuffix(unit) {
-            guard let value = Double(s.dropLast(unit.count)), value > 0 else { return nil }
-            return Int(value * factor)
+            guard let value = Double(s.dropLast(unit.count)) else { return nil }
+            return bytes(value * factor)
         }
-        guard let value = Double(s), value > 0 else { return nil }
-        return Int(value)
+        guard let value = Double(s) else { return nil }
+        return bytes(value)
+    }
+
+    /// Rounds to whole bytes ("8.2mb" is 8,200,000, not 8,199,999) and refuses
+    /// zero, negative, infinite or absurdly large sizes instead of trapping.
+    private static func bytes(_ value: Double) -> Int? {
+        guard value.isFinite, value >= 1, value < 1e15 else { return nil }
+        return Int(value.rounded())
     }
 }

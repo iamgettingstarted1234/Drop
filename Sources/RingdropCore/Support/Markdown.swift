@@ -127,7 +127,8 @@ public enum Markdown {
     static func inline(_ text: String) -> String {
         // Protect code spans from the other rules.
         var codes: [String] = []
-        var s = replace(text, #"`([^`]+)`"#) { groups in
+        // \u{1} marks code-span placeholders, so it can't come from the input.
+        var s = replace(text.replacingOccurrences(of: "\u{1}", with: ""), #"`([^`]+)`"#) { groups in
             codes.append("<code>\(escape(groups[1]))</code>")
             return "\u{1}\(codes.count - 1)\u{1}"
         }
@@ -140,18 +141,30 @@ public enum Markdown {
         s = replace(s, #"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])"#) { "<em>\($0[1])</em>" }
         s = replace(s, #"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)"#) { "<em>\($0[1])</em>" }
         s = replace(s, #"~~(.+?)~~"#) { "<del>\($0[1])</del>" }
-        s = replace(s, "\u{1}(\\d+)\u{1}") { codes[Int($0[1]) ?? 0] }
+        s = replace(s, "\u{1}(\\d+)\u{1}") { groups in
+            guard let index = Int(groups[1]), codes.indices.contains(index) else { return "" }
+            return codes[index]
+        }
         return s
     }
 
     /// A path with no URL scheme, such as `images/chart.png`.
     static func isLocal(_ target: String) -> Bool {
-        target.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) == nil && !target.hasPrefix("//")
+        let t = normalized(target)
+        return t.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) == nil && !t.hasPrefix("//")
+    }
+
+    /// The target as a browser or WebKit reads it: control characters and
+    /// spaces dropped (browsers ignore them inside a scheme) and backslashes
+    /// read as slashes, so `\u{2}javascript:` and `\\host/x` are seen for what they are.
+    static func normalized(_ target: String) -> String {
+        String(String.UnicodeScalarView(target.unicodeScalars.filter { $0.value > 0x20 && $0.value != 0x7F }))
+            .replacingOccurrences(of: "\\", with: "/")
     }
 
     /// Web, mail and in-document links; never `javascript:` or `file:`.
     static func isSafeLink(_ target: String) -> Bool {
-        let lower = target.lowercased()
+        let lower = normalized(target).lowercased()
         return isLocal(target) || ["http://", "https://", "mailto:"].contains { lower.hasPrefix($0) }
     }
 
