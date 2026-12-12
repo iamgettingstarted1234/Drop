@@ -19,7 +19,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/cache@v4
         with:
           path: .build
@@ -35,7 +35,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/cache@v4
         with:
           path: .build
@@ -62,7 +62,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Make sure no ffmpeg or cwebp is on PATH
         run: |
           brew uninstall --ignore-dependencies ffmpeg webp 2>/dev/null || true
@@ -76,7 +76,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the DMG
         run: scripts/make-dmg.sh "0.0.0-ci.${{ github.run_number }}"
       - name: Check the DMG mounts and the app is signed
