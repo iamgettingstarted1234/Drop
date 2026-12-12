@@ -76,6 +76,14 @@ struct ImageTests {
         }
     }
 
+    @Test(.enabled(if: Fixtures.capabilities.canWrite(.webp)))
+    func writesWebP() async throws {
+        let f = try Fixtures()
+        let result = try await f.run("image.webp", [try f.photo(width: 800, height: 600)])
+        #expect(result.outputs[0].pathExtension == "webp")
+        #expect(imageSize(result.outputs[0]) == (800, 600))
+    }
+
     @Test(arguments: [100_000, 500_000])
     func shrinksUnderTarget(bytes: Int) async throws {
         let f = try Fixtures()

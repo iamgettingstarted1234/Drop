@@ -19,7 +19,13 @@ public enum ImageFormat: String, Sendable, Codable, CaseIterable {
     }
 
     public var fileExtension: String { self == .jpeg ? "jpg" : rawValue }
-    public var title: String { self == .jpeg ? "JPG" : rawValue.uppercased() }
+    public var title: String {
+        switch self {
+        case .jpeg: "JPG"
+        case .webp: "WebP"
+        default: rawValue.uppercased()
+        }
+    }
 
     public var utType: UTType {
         switch self {

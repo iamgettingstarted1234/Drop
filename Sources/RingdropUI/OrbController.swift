@@ -1,0 +1,379 @@
+import AppKit
+import Observation
+import RingdropCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// What the orb is showing right now.
+@MainActor @Observable
+final class OrbModel {
+    enum Phase: Equatable {
+        case idle
+        /// A file drag is happening somewhere on screen.
+        case armed
+        /// Files are over the orb and the fan is open.
+        case choosing
+        case working(UUID)
+        case finished(UUID)
+    }
+
+    var phase: Phase = .idle
+    var layout = FanLayout.idle(corner: .bottomRight)
+    var actions: [Action] = []
+    var hovered: Int?
+    var overOrb = false
+    var dragSummary = ""
+    var revealed = false
+    var mouseInside = false
+}
+
+/// Owns the floating orb window and turns drags onto it into jobs.
+@MainActor
+public final class OrbController {
+    let model = OrbModel()
+    private let store: JobStore
+    private let prefs: Preferences
+    private let catalog: () -> ActionCatalog
+    private let openMenu: () -> Void
+    private var panel: NSPanel?
+    private var dropView: DropView?
+    private var monitors: [Any] = []
+    private var dragBaseline = 0
+    private var draggedURLs: [URL] = []
+    private var finishTask: Task<Void, Never>?
+
+    public init(store: JobStore, prefs: Preferences, catalog: @escaping () -> ActionCatalog, openMenu: @escaping () -> Void) {
+        self.store = store
+        self.prefs = prefs
+        self.catalog = catalog
+        self.openMenu = openMenu
+    }
+
+    // MARK: Window
+
+    public func show() {
+        if panel == nil { build() }
+        model.layout = .idle(corner: prefs.corner)
+        applyFrame()
+        panel?.orderFrontRegardless()
+        installMonitors()
+    }
+
+    public func hide() {
+        panel?.orderOut(nil)
+        removeMonitors()
+    }
+
+    /// Re-anchors after a corner change or a display change.
+    public func relayout() {
+        guard panel?.isVisible == true else { return }
+        model.layout = FanLayout(count: model.phase == .choosing ? model.actions.count : 0, corner: prefs.corner)
+        if model.phase == .idle || model.phase == .armed { model.layout = .idle(corner: prefs.corner) }
+        applyFrame()
+    }
+
+    private func build() {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.isMovable = false
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
+
+        let dropView = DropView(controller: self)
+        let hosting = FirstMouseHostingView(rootView: OrbRootView(model: model, store: store, onClick: { [weak self] in self?.orbClicked() }))
+        hosting.sizingOptions = []
+        hosting.translatesAutoresizingMaskIntoConstraints = true
+        hosting.autoresizingMask = [.width, .height]
+        dropView.addSubview(hosting)
+        hosting.unregisterDraggedTypes()
+        panel.contentView = dropView
+        self.panel = panel
+        self.dropView = dropView
+
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.relayout() }
+        }
+    }
+
+    private func orbCenter() -> CGPoint {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let frame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let offset = FanLayout.inset - 6
+        let corner = prefs.corner
+        return CGPoint(x: corner.isRight ? frame.maxX - offset : frame.minX + offset,
+                       y: corner.isTop ? frame.maxY - offset : frame.minY + offset)
+    }
+
+    private func applyFrame() {
+        guard let panel else { return }
+        let frame = model.layout.windowFrame(orbCenter: orbCenter())
+        panel.setFrame(frame, display: true)
+        dropView?.subviews.first?.frame = CGRect(origin: .zero, size: frame.size)
+    }
+
+    // MARK: Drag lifecycle (called by DropView)
+
+    func dragEntered(urls: [URL]) -> Bool {
+        let actions = catalog().actions(for: urls)
+        draggedURLs = urls
+        finishTask?.cancel()
+        shrinkTask?.cancel()
+        model.actions = actions
+        model.hovered = nil
+        model.overOrb = true
+        model.dragSummary = Self.summary(urls)
+        model.revealed = false
+        model.phase = .choosing
+        model.layout = FanLayout(count: actions.count, corner: prefs.corner)
+        applyFrame()
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { model.revealed = true }
+        return !actions.isEmpty
+    }
+
+    func dragMoved(to point: CGPoint) {
+        let index = model.layout.chip(at: point)
+        let overOrb = hypot(point.x - model.layout.anchor.x, point.y - model.layout.anchor.y) < FanLayout.orbDiameter / 2 + 8
+        if index != model.hovered {
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) { model.hovered = index }
+            if index != nil { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        }
+        model.overOrb = overOrb
+    }
+
+    func dragExited() {
+        collapse()
+    }
+
+    /// Returns false when the drop landed on the orb or empty space (cancel).
+    func drop(promises: [NSFilePromiseReceiver]) -> Bool {
+        guard let index = model.hovered, model.actions.indices.contains(index) else {
+            collapse()
+            return false
+        }
+        let action = model.actions[index]
+        if promises.isEmpty {
+            start(action, urls: draggedURLs)
+        } else {
+            receive(promises) { [weak self] urls in self?.start(action, urls: urls) }
+        }
+        return true
+    }
+
+    private func start(_ action: Action, urls: [URL]) {
+        guard !urls.isEmpty else { collapse(); return }
+        let batch = store.submit(action, urls: urls, options: prefs.conversionOptions)
+        model.phase = .working(batch)
+        model.revealed = false
+        model.hovered = nil
+        shrinkAfterFade(to: FanLayout(count: 0, corner: prefs.corner))
+        watch(batch)
+    }
+
+    private func collapse() {
+        model.revealed = false
+        model.hovered = nil
+        model.phase = .idle
+        shrinkAfterFade(to: .idle(corner: prefs.corner))
+    }
+
+    private var shrinkTask: Task<Void, Never>?
+
+    private func shrinkAfterFade(to layout: FanLayout) {
+        shrinkTask?.cancel()
+        shrinkTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(260))
+            guard !Task.isCancelled, let self, self.model.phase != .choosing else { return }
+            self.model.layout = layout
+            self.applyFrame()
+        }
+    }
+
+    /// Follows a batch until it finishes, then shows the result for a few seconds.
+    private func watch(_ batch: UUID) {
+        withObservationTracking {
+            _ = store.jobs
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.model.phase == .working(batch) else { return }
+                if self.store.summary(of: batch).isComplete {
+                    self.finish(batch)
+                } else {
+                    self.watch(batch)
+                }
+            }
+        }
+    }
+
+    private func finish(_ batch: UUID) {
+        model.phase = .finished(batch)
+        let summary = store.summary(of: batch)
+        NSHapticFeedbackManager.defaultPerformer.perform(summary.failed > 0 ? .generic : .levelChange, performanceTime: .now)
+        finishTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(summary.failed > 0 ? 6 : 4))
+            guard !Task.isCancelled, let self, self.model.phase == .finished(batch) else { return }
+            withAnimation(.easeOut(duration: 0.2)) { self.collapse() }
+        }
+    }
+
+    private func orbClicked() {
+        if case .finished(let batch) = model.phase {
+            let outputs = store.summary(of: batch).outputs
+            if !outputs.isEmpty {
+                NSWorkspace.shared.activateFileViewerSelecting(outputs)
+                collapse()
+                return
+            }
+        }
+        openMenu()
+    }
+
+    // MARK: File promises (Photos, Mail, browsers)
+
+    private func receive(_ promises: [NSFilePromiseReceiver], completion: @escaping @MainActor ([URL]) -> Void) {
+        let base = prefs.conversionOptions.outputDirectory
+            ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appendingPathComponent("Ringdrop")
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let collector = PromiseCollector(expected: promises.count, completion: completion)
+        let queue = OperationQueue()
+        for promise in promises {
+            promise.receivePromisedFiles(atDestination: base, options: [:], operationQueue: queue) { url, error in
+                collector.add(error == nil ? url : nil)
+            }
+        }
+    }
+
+    // MARK: Global drag detection
+
+    private func installMonitors() {
+        guard monitors.isEmpty else { return }
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            let type = event.type
+            MainActor.assumeIsolated { self?.handleGlobal(type) }
+        }) {
+            monitors.append(monitor)
+        }
+    }
+
+    private func removeMonitors() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors.removeAll()
+    }
+
+    private func handleGlobal(_ type: NSEvent.EventType) {
+        let pasteboard = NSPasteboard(name: .drag)
+        switch type {
+        case .leftMouseDown:
+            dragBaseline = pasteboard.changeCount
+        case .leftMouseDragged:
+            guard model.phase == .idle, pasteboard.changeCount != dragBaseline else { return }
+            let types = pasteboard.types ?? []
+            let promiseTypes = Set(NSFilePromiseReceiver.readableDraggedTypes)
+            if types.contains(.fileURL) || types.contains(where: { promiseTypes.contains($0.rawValue) }) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { model.phase = .armed }
+            }
+        case .leftMouseUp:
+            if model.phase == .armed {
+                withAnimation(.easeOut(duration: 0.2)) { model.phase = .idle }
+            }
+        default:
+            break
+        }
+    }
+
+    static func summary(_ urls: [URL]) -> String {
+        let bytes = urls.reduce(Int64(0)) { total, url in
+            total + Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        let name = urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files"
+        return bytes > 0 ? "\(name) · \(ByteFormat.string(bytes))" : name
+    }
+}
+
+/// Collects file-promise results from a background queue and reports once.
+private final class PromiseCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [URL] = []
+    private var remaining: Int
+    private let completion: @MainActor ([URL]) -> Void
+
+    init(expected: Int, completion: @escaping @MainActor ([URL]) -> Void) {
+        remaining = expected
+        self.completion = completion
+    }
+
+    func add(_ url: URL?) {
+        lock.lock()
+        if let url { urls.append(url) }
+        remaining -= 1
+        let done = remaining == 0
+        let result = urls
+        lock.unlock()
+        if done {
+            let completion = self.completion
+            DispatchQueue.main.async { MainActor.assumeIsolated { completion(result) } }
+        }
+    }
+}
+
+/// The panel's content view. It is the drag destination, so SwiftUI only draws.
+final class DropView: NSView {
+    private weak var controller: OrbController?
+
+    init(controller: OrbController) {
+        self.controller = controller
+        super.init(frame: .zero)
+        var types: [NSPasteboard.PasteboardType] = [.fileURL]
+        types += NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+        registerForDraggedTypes(types)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isFlipped: Bool { true }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let urls = Self.urls(from: sender)
+        guard let controller, !urls.isEmpty else { return [] }
+        return controller.dragEntered(urls: urls) ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        controller?.dragMoved(to: convert(sender.draggingLocation, from: nil))
+        return controller?.model.hovered == nil ? .generic : .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        controller?.dragExited()
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        controller?.dragMoved(to: convert(sender.draggingLocation, from: nil))
+        let hasFiles = !(sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) ?? []).isEmpty
+        let promises = hasFiles ? [] : (sender.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? [])
+        return controller?.drop(promises: promises) ?? false
+    }
+
+    /// Real file URLs, or placeholder URLs with the right extension for file promises,
+    /// so the catalog can pick actions before the files exist.
+    static func urls(from sender: NSDraggingInfo) -> [URL] {
+        let pasteboard = sender.draggingPasteboard
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            return urls
+        }
+        let promises = pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? []
+        return promises.enumerated().map { index, promise in
+            let ext = promise.fileTypes.first.flatMap { UTType($0)?.preferredFilenameExtension } ?? "dat"
+            return FileManager.default.temporaryDirectory.appendingPathComponent("promised-\(index).\(ext)")
+        }
+    }
+}
+
+/// Lets clicks reach SwiftUI in a panel that never becomes key.
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}

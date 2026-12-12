@@ -1,0 +1,44 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:Reverse'd this }",
+      "name": "Debug ringdrop",
+      "target": "ringdrop",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug ringdrop"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:Reverse'd this }",
+      "name": "Release ringdrop",
+      "target": "ringdrop",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release ringdrop"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:Reverse'd this }",
+      "name": "Debug RingdropApp",
+      "target": "RingdropApp",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug RingdropApp"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:Reverse'd this }",
+      "name": "Release RingdropApp",
+      "target": "RingdropApp",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release RingdropApp"
+    }
+  ]
+}

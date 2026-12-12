@@ -1,0 +1,226 @@
+import AppKit
+import Observation
+import RingdropCore
+import SwiftUI
+
+/// Files handed to the menu from Finder Services, "Open With" or the file picker.
+@MainActor @Observable
+public final class PickState {
+    public init() {}
+    public var urls: [URL] = []
+}
+
+public struct MenuView: View {
+    let store: JobStore
+    let prefs: Preferences
+    let picker: PickState
+    let catalog: () -> ActionCatalog
+    let toolsMissing: Bool
+    let openSettings: () -> Void
+
+    @State private var targeted = false
+
+    public init(store: JobStore, prefs: Preferences, picker: PickState, catalog: @escaping () -> ActionCatalog,
+                toolsMissing: Bool, openSettings: @escaping () -> Void) {
+        self.store = store
+        self.prefs = prefs
+        self.picker = picker
+        self.catalog = catalog
+        self.toolsMissing = toolsMissing
+        self.openSettings = openSettings
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Ringdrop").font(.headline)
+                Spacer()
+                Button(action: openSettings) { Image(systemName: "gearshape") }
+                    .buttonStyle(.borderless)
+                    .help("Settings")
+                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
+                    .buttonStyle(.borderless)
+                    .help("Quit Ringdrop")
+            }
+
+            if picker.urls.isEmpty {
+                dropZone
+            } else {
+                ActionGrid(urls: picker.urls, actions: catalog().actions(for: picker.urls)) { action in
+                    store.submit(action, urls: picker.urls, options: prefs.conversionOptions)
+                    picker.urls = []
+                } cancel: {
+                    picker.urls = []
+                }
+            }
+
+            if toolsMissing {
+                Label("Video and audio need ffmpeg: brew install ffmpeg", systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !store.jobs.isEmpty {
+                HStack {
+                    Text("Activity").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button("Clear") { store.clearFinished() }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(store.jobs) { job in JobRow(job: job, cancel: { store.cancel(job.id) }) }
+                    }
+                }
+                .frame(maxHeight: 300)
+            }
+        }
+        .padding(14)
+        .frame(width: 360)
+    }
+
+    private var dropZone: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "tray.and.arrow.down")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(targeted ? Color.accentColor : .secondary)
+            Text("Drop files here").font(.callout.weight(.medium))
+            Button("Choose Files…", action: chooseFiles)
+                .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                .foregroundStyle(targeted ? Color.accentColor : Color.secondary.opacity(0.4))
+        )
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(\.isFileURL)
+            picker.urls = files
+            return !files.isEmpty
+        } isTargeted: { targeted = $0 }
+    }
+
+    private func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK { picker.urls = panel.urls }
+    }
+}
+
+private struct ActionGrid: View {
+    let urls: [URL]
+    let actions: [Action]
+    let run: (Action) -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(OrbController.summary(urls)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Button("Cancel", action: cancel).buttonStyle(.borderless).font(.caption)
+            }
+            if actions.isEmpty {
+                Text("Nothing to do with these files yet.").font(.callout).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                    ForEach(actions) { action in
+                        Button { run(action) } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: action.symbol).font(.system(size: 15))
+                                Text(action.title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .help(action.detail)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct JobRow: View {
+    let job: JobStore.Job
+    let cancel: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            icon.frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(job.title).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                status
+            }
+            Spacer(minLength: 4)
+            trailing
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .onHover { hovering = $0 }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            if case .done(let result) = job.state, let first = result.outputs.first { NSWorkspace.shared.open(first) }
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        switch job.state {
+        case .queued: Image(systemName: "clock").foregroundStyle(.secondary)
+        case .running: ProgressView().controlSize(.small)
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .skipped: Image(systemName: "equal.circle").foregroundStyle(.secondary)
+        case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        case .cancelled: Image(systemName: "xmark.circle").foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        switch job.state {
+        case .queued:
+            Text("\(job.action.title) · waiting").font(.caption).foregroundStyle(.secondary)
+        case .running(let progress):
+            ProgressView(value: progress).progressViewStyle(.linear).controlSize(.mini)
+        case .done(let result):
+            Text(resultText(result)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        case .skipped(let message):
+            Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        case .failed(let message):
+            Text(message).font(.caption).foregroundStyle(.orange).lineLimit(3).textSelection(.enabled)
+        case .cancelled:
+            Text("Cancelled").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        switch job.state {
+        case .queued, .running:
+            Button(action: cancel) { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Cancel")
+        case .done(let result):
+            Button { NSWorkspace.shared.activateFileViewerSelecting(result.outputs) } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.borderless)
+            .help("Show in Finder")
+        default:
+            EmptyView()
+        }
+    }
+
+    private func resultText(_ r: ConversionResult) -> String {
+        var text = "\(job.action.title) · \(ByteFormat.string(r.inputBytes)) → \(ByteFormat.string(r.outputBytes))"
+        if r.savings > 0.005 { text += " (−\(Int((r.savings * 100).rounded()))%)" }
+        text += String(format: " · %.1fs", r.elapsed)
+        return text
+    }
+}

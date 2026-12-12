@@ -1,0 +1,100 @@
+import AppKit
+import RingdropCore
+import RingdropUI
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let prefs = Preferences.shared
+    private let capabilities = Capabilities.detect()
+    private let picker = PickState()
+    private lazy var store = JobStore(converter: Converter(capabilities: capabilities), maxConcurrent: prefs.maxConcurrentJobs)
+    private var statusItem: NSStatusItem!
+    private let popover = NSPopover()
+    private var orb: OrbController!
+    private var settingsWindow: NSWindow?
+    private var lastCorner: ScreenCorner?
+
+    var catalog: ActionCatalog {
+        ActionCatalog(preferences: prefs.catalogPreferences, capabilities: capabilities)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: "circle.circle", accessibilityDescription: "Ringdrop")
+            button.target = self
+            button.action = #selector(togglePopover)
+        }
+
+        let menu = MenuView(store: store, prefs: prefs, picker: picker, catalog: { [unowned self] in self.catalog },
+                            toolsMissing: capabilities.ffmpeg == nil, openSettings: { [unowned self] in self.openSettings() })
+        let hosting = NSHostingController(rootView: menu)
+        hosting.sizingOptions = .preferredContentSize
+        popover.contentViewController = hosting
+        popover.behavior = .transient
+        popover.animates = true
+
+        orb = OrbController(store: store, prefs: prefs, catalog: { [unowned self] in self.catalog },
+                            openMenu: { [unowned self] in self.showPopover() })
+        if prefs.showOrb { orb.show() }
+        lastCorner = prefs.corner
+        prefs.onChange = { [weak self] in self?.preferencesChanged() }
+
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        handOff(urls.filter(\.isFileURL))
+    }
+
+    private func preferencesChanged() {
+        store.setMaxConcurrent(prefs.maxConcurrentJobs)
+        if prefs.showOrb { orb.show() } else { orb.hide() }
+        if prefs.corner != lastCorner {
+            lastCorner = prefs.corner
+            orb.relayout()
+        }
+    }
+
+    // MARK: Menu
+
+    @objc private func togglePopover() {
+        if popover.isShown { popover.performClose(nil) } else { showPopover() }
+    }
+
+    private func showPopover() {
+        guard let button = statusItem.button else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    private func handOff(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        picker.urls = urls
+        showPopover()
+    }
+
+    private func openSettings() {
+        popover.performClose(nil)
+        if settingsWindow == nil {
+            let controller = NSHostingController(rootView: SettingsView(prefs: prefs, capabilities: capabilities))
+            let window = NSWindow(contentViewController: controller)
+            window.title = "Ringdrop Settings"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: Finder Services ("Convert with Ringdrop" in the right-click menu)
+
+    @objc func convertWithRingdrop(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        handOff(urls)
+    }
+}
