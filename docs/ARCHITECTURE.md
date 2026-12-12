@@ -32,18 +32,18 @@ flowchart LR
 4. **The fan opens.** `FanLayout` puts the choices on quarter-circle rings around the corner, inner ring first, and resizes the panel so the orb stays still. Hit testing picks the nearest chip; the orb itself means cancel.
 5. **The drop.** `JobStore.submit` splits the request into jobs (one per file, or one for merging actions), and runs them behind an async `Limiter`.
 6. **A job runs.** `Converter.run` creates a `JobContext` and dispatches to an engine. Engines write to hidden staging paths that the context hands out. On success the context moves them into place under unique names; on failure or cancellation it deletes them. Cancelling a task terminates its child process.
-7. **The result.** The orb shows progress, then "Saved … · −96%". Clicking it reveals the files in Finder.
+7. **The result.** The orb shows progress, then "Saved …, 96% smaller". Clicking it reveals the files in Finder.
 
 ## Engines
 
 | Engine | Built on | Notes |
 |---|---|---|
-| `ImageEngine` | ImageIO, Core Graphics | Decodes with orientation applied. Size targets binary-search the quality, then downscale if needed. Metadata stripping is lossless when ImageIO can copy the source. WebP goes through `cwebp` or ffmpeg because ImageIO cannot write it. |
+| `ImageEngine` | ImageIO, Core Graphics | Conversions copy straight from the source (`CGImageDestinationAddImageFromSource`), keeping bit depth, colour profile and metadata. Size targets predict the largest size that fits at 70% quality from one small trial encode, refine it, then raise the quality as far as the budget allows. Metadata stripping is lossless when ImageIO can copy the source. WebP goes through `cwebp` or ffmpeg because ImageIO cannot write it. |
 | `VisionEngine` | Vision | Background removal (`VNGenerateForegroundInstanceMaskRequest`) and text recognition, on the Neural Engine. |
-| `PDFEngine` | PDFKit, Core Graphics | Pages render in parallel; each worker opens its own `CGPDFDocument`, since page drawing is not safe to share. Compression refuses to write a file that is not smaller. Scanned pages without a text layer are read with OCR. |
-| `MediaEngine` | ffmpeg + VideoToolbox / AudioToolbox | Remuxes when the codecs already fit the container. Size targets compute a bitrate, check the real size and retry until it fits. Normalization is two-pass EBU R128. |
+| `PDFEngine` | PDFKit, Core Graphics | Pages render in parallel; each worker opens its own `CGPDFDocument`, since page drawing is not safe to share. Compression keeps text and vector art: PDFs with a text layer go through a Quartz filter that only recompresses images; scans are re-rendered. It refuses to write a file unless it is at least 5% smaller. Scanned pages without a text layer are read with OCR. |
+| `MediaEngine` | ffmpeg + VideoToolbox / AudioToolbox | Remuxes when the codecs already fit the container. Size targets compute a bitrate, check the real size and retry with a corrected bitrate, up to four passes. 10-bit sources stay 10-bit; rotation only changes the display matrix. Normalization is two-pass EBU R128. |
 | `DocumentEngine` | `textutil`, Core Text | Markdown and CSV become styled HTML first. PDFs are typeset with a Core Text framesetter onto Letter or A4 pages, picked by region. |
-| `ArchiveEngine` | `ditto`, `bsdtar`, `hdiutil`, 7-Zip | Inputs are staged as APFS clones (instant, no extra space). Extraction lifts a single top-level item out of its wrapper folder. |
+| `ArchiveEngine` | `ditto`, `bsdtar`, `hdiutil`, 7-Zip | Inputs are staged as APFS clones (instant, no extra space). Extraction lifts a single top-level item out of its wrapper folder and deletes symbolic links that point outside it. |
 
 ## Adding an action
 

@@ -7,7 +7,7 @@ A free, open-source file converter and compressor for macOS. Everything runs on 
 
 <p align="center">
   <img src="docs/screenshots/fan-video.png" width="420" alt="The Ringdrop fan open over a video, with 'under 10 MB' highlighted">
-  <img src="docs/screenshots/fan-photo.png" width="420" alt="The Ringdrop fan open over a photo, with 'under 100 KB' highlighted">
+  <img src="docs/screenshots/fan-photo-light.png" width="420" alt="The Ringdrop fan open over a photo in light mode, with 'under 100 KB' highlighted">
 </p>
 
 ## How it works
@@ -26,9 +26,10 @@ Prefer the keyboard or a script? Every action is also a command: `ringdrop run i
 | Source | Open, auditable | Closed |
 | Privacy | No network access at all (no license checks, no update pings) | Usually phone home for licensing |
 | Video encoding | Apple VideoToolbox hardware encoders | Often software encoding |
-| Size targets | Guaranteed: re-encodes until the file fits | Best effort |
+| Size targets | Measured after encoding; videos are re-encoded at a corrected bitrate (up to four passes), photos keep the most pixels that fit | Best effort |
 | Many files | Parallel queue, cancel any job | Usually one at a time |
-| Smart choices | Remuxes MOV→MP4 instead of re-encoding (instant, lossless) | Re-encodes |
+| Quality | Keeps 10-bit video, 24-bit audio, colour profiles and orientation; PDF compression never rasterises text | Varies |
+| Smart choices | Remuxes MOV→MP4 when the codecs allow, rotates video without re-encoding, copies audio already in the target codec | Re-encodes |
 | Automation | CLI, Finder right-click, Swift library | GUI only |
 | Safety | Results are staged and moved into place only on success; a failed or cancelled job leaves nothing behind | Varies |
 
@@ -36,12 +37,12 @@ Prefer the keyboard or a script? Every action is also a command: `ringdrop run i
 
 | Files | Actions |
 |---|---|
-| **Images** (JPG, PNG, HEIC, WebP, AVIF, TIFF, GIF, RAW…) | Convert to JPG, PNG, HEIC, WebP, AVIF · shrink under 100 KB / 500 KB / 1 MB (or any size) · resize · remove background (Vision) · read text (OCR) · strip GPS and camera data, losslessly · combine into PDF |
-| **Video** (MP4, MOV, MKV, WebM, AVI…) | MP4 / MOV (lossless remux when possible) · HEVC (about half the size) · WebM · under 10 MB / 25 MB, guaranteed · 720p · GIF with an optimized palette · extract MP3 / M4A · mute · still frame · rotate |
-| **Audio** (MP3, M4A, WAV, FLAC, Opus…) | Convert between formats · two-pass loudness normalization to −16 LUFS · join files in order |
-| **PDF** | Compress (two strengths, multi-core) · pages to JPG / PNG · text out, with OCR for scanned pages · split · merge with images · rotate · password-protect (CLI) |
+| **Images** (JPG, PNG, HEIC, WebP, AVIF, TIFF, GIF, RAW…) | Convert to JPG, PNG, HEIC, WebP, AVIF · shrink under 100 KB / 500 KB / 1 MB (or any size) · resize · remove background (Vision) · read text (OCR) · strip GPS and camera data, losslessly · combine into PDF. Conversions copy from the source, so 16-bit depth, colour profiles and metadata survive |
+| **Video** (MP4, MOV, MKV, WebM, AVI…) | MP4 / MOV (lossless remux when possible) · HEVC, 10-bit kept for HDR sources · WebM · under 10 MB / 25 MB, size checked · 720p · GIF with an optimized palette · extract MP3 / M4A · mute · still frame · rotate without re-encoding |
+| **Audio** (MP3, M4A, WAV, FLAC, Opus…) | Convert between formats (24-bit kept for lossless targets, streams copied when already in the right codec) · two-pass loudness normalization to −16 LUFS · join files in order |
+| **PDF** | Compress (two strengths; text and vector art stay sharp, only images are recompressed; scans re-render on every core) · pages to JPG / PNG · text out, with OCR for scanned pages · split · merge with images · rotate · password-protect (CLI) |
 | **Documents** (Word, RTF, ODT, Markdown, HTML, CSV, text) | Convert to PDF (paginated), HTML, TXT, DOCX, RTF, ODT. Markdown and CSV become styled pages |
-| **Archives and folders** | ZIP, TAR.GZ, 7Z, DMG · extract ZIP, TAR.*, 7Z, RAR, DMG and more, without a pointless extra wrapper folder |
+| **Archives and folders** | ZIP, TAR.GZ, DMG, and 7Z when 7-Zip is installed · extract ZIP, TAR.*, 7Z, RAR, DMG and more, without a pointless extra wrapper folder |
 
 ## Measured speed
 
@@ -50,12 +51,13 @@ Release build on an Apple Silicon MacBook, measured with the `ringdrop` CLI:
 | Task | Before → after | Time |
 |---|---|---|
 | 12 MP photo to under 100 KB | 14.7 MB → 99 KB | 0.2 s |
-| Photo to HEIC | 14.7 MB → 7.2 MB | 0.2 s |
+| Same photo to under 1 MB (1919 px wide) | 14.7 MB → 1 MB | 0.6 s |
+| Photo to HEIC | 14.7 MB → 9.1 MB | 0.2 s |
 | MOV to MP4 (remux, no quality loss) | 26.6 MB → 26.6 MB | 0.1 s |
 | 20 s 1080p video to under 10 MB | 26.6 MB → 9.7 MB | 1.3 s |
-| Same video to HEVC (hardware) | 26.6 MB → 15.2 MB | 2.4 s |
-| 4 photos merged into one PDF | 58.9 MB → 4.3 MB | 1.1 s |
-| That PDF, compressed | 4.3 MB → 212 KB | 0.1 s |
+| Same video to HEVC (hardware) | 26.6 MB → 19.8 MB | 2.4 s |
+| 4 photos merged into one PDF | 58.9 MB → 10.1 MB | 1.4 s |
+| That PDF, compressed | 10.1 MB → 873 KB | 0.2 s |
 
 Your results will differ with your files and your Mac.
 
@@ -100,7 +102,7 @@ Each engine wraps the best tool macOS already has: ImageIO, Vision, PDFKit and C
 ## Development
 
 ```bash
-swift test                 # 44 tests: every engine on real generated files, plus UI geometry and snapshots
+swift test                 # 55 tests: the engines on real generated files, plus UI geometry and snapshots
 scripts/build-app.sh       # build/Ringdrop.app
 ```
 
