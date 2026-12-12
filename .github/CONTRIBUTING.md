@@ -16,4 +16,4 @@ swift test
 scripts/build-app.sh
 ```
 
-How to add an action is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#adding-an-action).
+How to add an action is in [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#adding-an-action).
