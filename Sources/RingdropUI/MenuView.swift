@@ -70,8 +70,12 @@ public struct MenuView: View {
                 }
                 ScrollView {
                     LazyVStack(spacing: 6) {
-                        ForEach(store.jobs) { job in JobRow(job: job, cancel: { store.cancel(job.id) }) }
+                        ForEach(store.jobs) { job in
+                            JobRow(job: job, cancel: { store.cancel(job.id) })
+                                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -6)), removal: .opacity))
+                        }
                     }
+                    .animation(.spring(duration: 0.3, bounce: 0.15), value: store.jobs.map(\.id))
                 }
                 .frame(maxHeight: 300)
             }
@@ -84,7 +88,7 @@ public struct MenuView: View {
         VStack(spacing: 8) {
             Image(systemName: "tray.and.arrow.down")
                 .font(.system(size: 26, weight: .light))
-                .foregroundStyle(targeted ? Color.accentColor : .secondary)
+                .foregroundStyle(targeted ? Theme.accent : .secondary)
             Text("Drop files here").font(.callout.weight(.medium))
             Button("Choose Files…", action: chooseFiles)
                 .controlSize(.small)
@@ -93,9 +97,15 @@ public struct MenuView: View {
         .padding(.vertical, 18)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                .foregroundStyle(targeted ? Color.accentColor : Color.secondary.opacity(0.4))
+                .fill(Theme.accent.opacity(targeted ? 0.08 : 0))
         )
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                .foregroundStyle(targeted ? Theme.accent : Color.secondary.opacity(0.4))
+        )
+        .scaleEffect(targeted ? 1.015 : 1)
+        .animation(.spring(duration: 0.25, bounce: 0.3), value: targeted)
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
             picker.urls = files
@@ -168,6 +178,7 @@ private struct JobRow: View {
         .padding(.vertical, 6)
         .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 8))
         .onHover { hovering = $0 }
+        .animation(Theme.fade, value: hovering)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             if case .done(let result) = job.state, let first = result.outputs.first { NSWorkspace.shared.open(first) }
@@ -178,9 +189,9 @@ private struct JobRow: View {
         switch job.state {
         case .queued: Image(systemName: "clock").foregroundStyle(.secondary)
         case .running: ProgressView().controlSize(.small)
-        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
         case .skipped: Image(systemName: "equal.circle").foregroundStyle(.secondary)
-        case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.failure)
         case .cancelled: Image(systemName: "xmark.circle").foregroundStyle(.secondary)
         }
     }
@@ -196,7 +207,7 @@ private struct JobRow: View {
         case .skipped(let message):
             Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(2)
         case .failed(let message):
-            Text(message).font(.caption).foregroundStyle(.orange).lineLimit(3).textSelection(.enabled)
+            Text(message).font(.caption).foregroundStyle(Theme.failure).lineLimit(3).textSelection(.enabled)
         case .cancelled:
             Text("Cancelled").font(.caption).foregroundStyle(.secondary)
         }
