@@ -51,6 +51,8 @@ jobs:
           swift test --parallel --xunit-output build/tests.xml
       - name: Upload test report
         if: always()
+        # An upload timeout on GitHub's side shouldn't fail a green test run.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: test-report

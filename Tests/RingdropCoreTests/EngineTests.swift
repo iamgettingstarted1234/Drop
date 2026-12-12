@@ -360,10 +360,14 @@ struct PDFEngineTests {
             #expect(names == (1...pages).map { String(format: "page-%02d.%@", $0, format.fileExtension) }, "zero-padded and ordered")
             files = names.map { out.appendingPathComponent($0) }
         }
+        // Compare with the PDF's own page, not A4: the fixture uses the system
+        // paper size, which is US Letter on GitHub's runners.
+        let box = try #require(CGPDFDocument(pdf as CFURL)?.page(at: 1)).getBoxRect(.cropBox)
         for file in files {
             #expect(decodes(file))
             let (w, h) = imageSize(file)
-            #expect(abs(Double(w) / Double(h) - 595.0 / 842.0) < 0.01)
+            #expect(abs(Double(w) / Double(h) - box.width / box.height) < 0.01, "\(w)x\(h) for a \(box.size) page")
+            #expect(abs(Double(w) - box.width * 300 / 72) <= 1, "rendered at 300 dpi")
         }
     }
 
