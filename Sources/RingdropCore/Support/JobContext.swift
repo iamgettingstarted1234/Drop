@@ -211,7 +211,9 @@ extension URL {
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: path, isDirectory: &isDirectory) else { return 0 }
         if !isDirectory.boolValue {
-            return (try? resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+            // Attributes, not resourceValues: URL caches resource values, so a
+            // file rewritten in place (shrink retries) would report its old size.
+            return ((try? fm.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0
         }
         var total: Int64 = 0
         if let enumerator = fm.enumerator(at: self, includingPropertiesForKeys: [.fileSizeKey]) {

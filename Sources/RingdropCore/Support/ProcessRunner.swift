@@ -119,13 +119,20 @@ private final class ProcessBox: @unchecked Sendable {
         lock.unlock()
         if cancelledDuringLaunch { process.terminate() }
 
-        DispatchQueue.global(qos: .utility).async { [self] in
-            exit.wait()
-            if eof.wait(timeout: .now() + .seconds(2)) == .timedOut {
+        // Notifications, not wait(): a blocked thread per running process ran
+        // GCD's pool dry when dozens of jobs ran at once, delaying them all.
+        let queue = DispatchQueue.global(qos: .userInitiated)
+        exit.notify(queue: queue) { [self] in
+            let finished = OnceFlag()
+            eof.notify(queue: queue) { [self] in
+                if finished.claim() { finish(continuation) }
+            }
+            queue.asyncAfter(deadline: .now() + .seconds(2)) { [self] in
+                guard finished.claim() else { return }
                 outPipe.fileHandleForReading.readabilityHandler = nil
                 errPipe.fileHandleForReading.readabilityHandler = nil
+                finish(continuation)
             }
-            finish(continuation)
         }
     }
 

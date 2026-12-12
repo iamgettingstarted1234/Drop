@@ -68,11 +68,20 @@ public struct FFmpeg: Sendable {
             height: height,
             videoCodec: video?["codec_name"] as? String,
             audioCodec: audio?["codec_name"] as? String,
-            tenBit: pixelFormat.contains("10") || pixelFormat.contains("12"),
+            tenBit: Self.isDeep(pixelFormat),
             rotation: rotation,
             audioBits: max(rawBits, sampleBits),
             sampleRate: Int(audio?["sample_rate"] as? String ?? "") ?? 0
         )
+    }
+
+    /// Whether a pixel format holds more than 8 bits per sample. Deep formats
+    /// end in a bit depth and byte order (yuv420p10le, p010le, gbrp12be) or are
+    /// one of a few packed names; "yuv410p" and "nv12" are 8-bit.
+    static func isDeep(_ pixelFormat: String) -> Bool {
+        let f = pixelFormat.lowercased()
+        return f.range(of: #"(1[0-6])(le|be)$"#, options: .regularExpression) != nil
+            || ["v210", "x2rgb10", "x2bgr10", "y210", "y212", "y216"].contains { f.hasPrefix($0) }
     }
 
     private static func rotation(of stream: [String: Any]?) -> Int {
