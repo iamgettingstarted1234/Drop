@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
     private var orb: OrbController!
     private var settingsWindow: NSWindow?
+    private var welcomeWindow: NSWindow?
     private var lastCorner: ScreenCorner?
 
     var catalog: ActionCatalog {
@@ -28,7 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = MenuView(store: store, prefs: prefs, picker: picker, catalog: { [unowned self] in self.catalog },
-                            toolsMissing: capabilities.ffmpeg == nil, openSettings: { [unowned self] in self.openSettings() })
+                            toolsMissing: capabilities.ffmpeg == nil, openSettings: { [unowned self] in self.openSettings() },
+                            showHelp: { [unowned self] in self.showWelcome() })
         let hosting = NSHostingController(rootView: menu)
         hosting.sizingOptions = .preferredContentSize
         popover.contentViewController = hosting
@@ -43,6 +45,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
+
+        if !UserDefaults.standard.bool(forKey: "hasSeenWelcome") { showWelcome() }
+    }
+
+    /// Three steps that explain the app, shown on first launch and from the menu's "?".
+    private func showWelcome() {
+        popover.performClose(nil)
+        if welcomeWindow == nil {
+            let view = WelcomeView(
+                corner: prefs.corner,
+                showMe: { [unowned self] in self.orb.pointOut() },
+                done: { [unowned self] in
+                    UserDefaults.standard.set(true, forKey: "hasSeenWelcome")
+                    self.welcomeWindow?.close()
+                    self.orb.pointOut()
+                })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "Welcome to Ringdrop"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            welcomeWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        welcomeWindow?.makeKeyAndOrderFront(nil)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

@@ -27,11 +27,17 @@ struct OrbRootView: View {
     let model: OrbModel
     let store: JobStore
     let onClick: () -> Void
+    var onPick: (Int) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let layout = model.layout
         ZStack(alignment: .topLeading) {
+            if model.phase == .armed {
+                LandingZone(reduceMotion: reduceMotion)
+                    .position(layout.anchor)
+                    .transition(.opacity)
+            }
             if model.phase == .choosing {
                 Backdrop(radius: layout.backdropRadius, revealed: model.revealed, reduceMotion: reduceMotion)
                     .position(layout.anchor)
@@ -68,6 +74,12 @@ struct OrbRootView: View {
         let start = reduceMotion ? target : layout.anchor
 
         ChipView(action: action, highlighted: hovered)
+            .contentShape(Circle())
+            .onHover { inside in
+                guard model.picking else { return }
+                if inside { model.hovered = index } else if model.hovered == index { model.hovered = nil }
+            }
+            .onTapGesture { onPick(index) }
             .scaleEffect(revealed ? (hovered ? 1.12 : 1) : (reduceMotion ? 1 : 0.35))
             .opacity(revealed ? 1 : 0)
             .position(revealed ? target : start)
@@ -83,36 +95,67 @@ struct OrbRootView: View {
     private var caption: CaptionView.Caption? {
         switch model.phase {
         case .choosing:
-            if model.actions.isEmpty { return .init(title: "Nothing to do with these yet", detail: model.dragSummary, tone: .muted) }
-            if let index = model.hovered, model.actions.indices.contains(index) {
-                return .init(title: model.actions[index].detail, detail: model.dragSummary, tone: .normal)
+            if model.actions.isEmpty {
+                return .init(title: "Ringdrop can't change this kind of file yet", detail: model.dragSummary, tone: .muted)
             }
-            return .init(title: model.overOrb ? "Drag onto a choice" : "Release here to cancel", detail: model.dragSummary, tone: .muted)
+            if let index = model.hovered, model.actions.indices.contains(index) {
+                return .init(title: model.actions[index].detail, detail: model.dragSummary, tone: .normal,
+                             hint: model.picking ? "Click to do it" : "Let go to do it")
+            }
+            if model.picking {
+                return .init(title: "Click what you want", detail: model.dragSummary, tone: .normal,
+                             hint: "Click anywhere else to cancel")
+            }
+            return .init(title: "Move onto a choice and let go", detail: model.dragSummary, tone: .normal,
+                         hint: "Or let go here and click one")
         case .working(let batch):
             let summary = store.summary(of: batch)
             let detail = summary.total > 1 ? "\(summary.finished) of \(summary.total) done" : "\(Int(summary.progress * 100))%"
-            return .init(title: "Working…", detail: detail, tone: .muted)
+            return .init(title: "Working on it…", detail: detail, tone: .muted)
         case .finished(let batch):
             return Self.resultCaption(store.summary(of: batch))
-        case .idle, .armed:
+        case .armed:
+            return .init(title: "Drop here", detail: "Then pick what you want", tone: .normal)
+        case .idle:
             return nil
         }
     }
 
     static func resultCaption(_ s: JobStore.BatchSummary) -> CaptionView.Caption {
         if s.failed > 0 {
-            let title = s.failed == s.total ? "Failed" : "\(s.failed) of \(s.total) failed"
-            return .init(title: title, detail: s.message ?? "", tone: .error)
+            let title = s.failed == s.total ? "That didn't work" : "\(s.failed) of \(s.total) didn't work"
+            return .init(title: title, detail: s.message ?? "", tone: .error, hint: "Click the circle for details")
         }
         if s.outputs.isEmpty {
-            return .init(title: s.message ?? "Nothing to do", detail: "", tone: .muted)
+            return .init(title: s.message ?? "Nothing to do", detail: "Your file is already fine as it is", tone: .muted)
         }
         let files = s.outputs.count == 1 ? s.outputs[0].lastPathComponent : "\(s.outputs.count) files"
         var detail = "\(ByteFormat.string(s.inputBytes)) → \(ByteFormat.string(s.outputBytes))"
         if s.savedBytes > 0, s.inputBytes > 0 {
             detail += ", \(Int((Double(s.savedBytes) / Double(s.inputBytes) * 100).rounded()))% smaller"
         }
-        return .init(title: "Saved \(files)", detail: detail, tone: .success)
+        return .init(title: "Saved \(files)", detail: detail, tone: .success, hint: "Click the circle to see it")
+    }
+}
+
+/// The glowing area that appears around the orb while a file is being dragged
+/// anywhere, so the target is big and obvious.
+private struct LandingZone: View {
+    let reduceMotion: Bool
+    @State private var breathe = false
+
+    var body: some View {
+        let diameter = FanLayout.landingRadius * 2
+        Circle()
+            .fill(RadialGradient(colors: [Theme.accent.opacity(0.32), Theme.accent.opacity(0.12), Theme.accent.opacity(0.04)],
+                                 center: .center, startRadius: 20, endRadius: FanLayout.landingRadius))
+            .overlay(Circle().strokeBorder(Theme.accent.opacity(0.55), style: StrokeStyle(lineWidth: 2, dash: [7, 6])))
+            .frame(width: diameter, height: diameter)
+            .scaleEffect(breathe ? 1.03 : 0.97)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { breathe = true }
+            }
     }
 }
 
@@ -195,6 +238,8 @@ struct CaptionView: View {
         let title: String
         let detail: String
         let tone: Tone
+        /// What to do next, in a few words.
+        var hint: String? = nil
     }
 
     let caption: Caption
@@ -221,6 +266,12 @@ struct CaptionView: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .contentTransition(.numericText())
+            }
+            if let hint = caption.hint {
+                Text(hint)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(caption.tone == .error ? Theme.failure : Theme.accent)
+                    .padding(.top, 2)
             }
         }
         .padding(.horizontal, 12)
@@ -338,8 +389,8 @@ struct OrbView: View {
     private var symbol: String {
         switch model.phase {
         case .idle: "tray.and.arrow.down"
-        case .armed: "plus"
-        case .choosing: model.overOrb ? "xmark" : "circle.dotted"
+        case .armed: "arrow.down"
+        case .choosing: model.picking ? "xmark" : "arrow.down"
         case .working: "hourglass"
         case .finished: failedBatch != nil ? "exclamationmark" : "checkmark"
         }

@@ -25,6 +25,8 @@ final class OrbModel {
     var dragSummary = ""
     var revealed = false
     var mouseInside = false
+    /// The files were let go on the orb: the choices stay open to be clicked.
+    var picking = false
 }
 
 /// Owns the floating orb window and turns drags onto it into jobs.
@@ -59,6 +61,23 @@ public final class OrbController {
         installMonitors()
     }
 
+    /// Lights the target up for a few seconds so a new user can find it.
+    public func pointOut() {
+        show()
+        guard model.phase == .idle else { return }
+        shrinkTask?.cancel()
+        model.layout = .landing(corner: prefs.corner)
+        applyFrame()
+        withAnimation(.spring(duration: 0.34, bounce: 0.3)) { model.phase = .armed }
+        finishTask?.cancel()
+        finishTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self, self.model.phase == .armed else { return }
+            withAnimation(Theme.fold) { self.model.phase = .idle }
+            self.shrinkAfterFade(to: .idle(corner: self.prefs.corner))
+        }
+    }
+
     public func hide() {
         panel?.orderOut(nil)
         removeMonitors()
@@ -68,7 +87,8 @@ public final class OrbController {
     public func relayout() {
         guard panel?.isVisible == true else { return }
         model.layout = FanLayout(count: model.phase == .choosing ? model.actions.count : 0, corner: prefs.corner)
-        if model.phase == .idle || model.phase == .armed { model.layout = .idle(corner: prefs.corner) }
+        if model.phase == .idle { model.layout = .idle(corner: prefs.corner) }
+        if model.phase == .armed { model.layout = .landing(corner: prefs.corner) }
         applyFrame()
     }
 
@@ -84,7 +104,11 @@ public final class OrbController {
         panel.becomesKeyOnlyIfNeeded = true
 
         let dropView = DropView(controller: self)
-        let hosting = FirstMouseHostingView(rootView: OrbRootView(model: model, store: store, onClick: { [weak self] in self?.orbClicked() }))
+        let hosting = FirstMouseHostingView(rootView: OrbRootView(
+            model: model, store: store,
+            onClick: { [weak self] in self?.orbClicked() },
+            onPick: { [weak self] index in self?.pick(index) }
+        ))
         hosting.sizingOptions = []
         hosting.translatesAutoresizingMaskIntoConstraints = true
         hosting.autoresizingMask = [.width, .height]
@@ -127,6 +151,7 @@ public final class OrbController {
         model.overOrb = true
         model.dragSummary = Self.summary(urls)
         model.revealed = false
+        model.picking = false
         model.phase = .choosing
         model.layout = FanLayout(count: actions.count, corner: prefs.corner)
         applyFrame()
@@ -145,22 +170,42 @@ public final class OrbController {
     }
 
     func dragExited() {
+        guard !model.picking else { return }
         collapse()
     }
 
-    /// Returns false when the drop landed on the orb or empty space (cancel).
+    /// Dropping on a choice starts it. Dropping anywhere else in the fan keeps
+    /// the choices open so they can be clicked: nobody has to aim precisely.
     func drop(promises: [NSFilePromiseReceiver]) -> Bool {
-        guard let index = model.hovered, model.actions.indices.contains(index) else {
+        guard !model.actions.isEmpty else {
             collapse()
             return false
         }
-        let action = model.actions[index]
-        if promises.isEmpty {
-            start(action, urls: draggedURLs)
-        } else {
-            receive(promises) { [weak self] urls in self?.start(action, urls: urls) }
+        if let index = model.hovered, model.actions.indices.contains(index) {
+            let action = model.actions[index]
+            if promises.isEmpty {
+                start(action, urls: draggedURLs)
+            } else {
+                receive(promises) { [weak self] urls in self?.start(action, urls: urls) }
+            }
+            return true
+        }
+        if !promises.isEmpty {
+            receive(promises) { [weak self] urls in self?.draggedURLs = urls }
+        }
+        withAnimation(Theme.fade) {
+            model.picking = true
+            model.hovered = nil
+            model.overOrb = false
         }
         return true
+    }
+
+    /// A choice clicked while the fan is waiting for one.
+    func pick(_ index: Int) {
+        guard model.picking, model.actions.indices.contains(index) else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        start(model.actions[index], urls: draggedURLs)
     }
 
     private func start(_ action: Action, urls: [URL]) {
@@ -170,6 +215,7 @@ public final class OrbController {
             return
         }
         let batch = store.submit(action, urls: urls, options: prefs.conversionOptions)
+        model.picking = false
         model.phase = .working(batch)
         model.revealed = false
         model.hovered = nil
@@ -178,6 +224,7 @@ public final class OrbController {
     }
 
     private func collapse() {
+        model.picking = false
         model.revealed = false
         model.hovered = nil
         model.phase = .idle
@@ -224,6 +271,10 @@ public final class OrbController {
     }
 
     private func orbClicked() {
+        if model.picking {
+            withAnimation(Theme.fold) { collapse() }
+            return
+        }
         if case .finished(let batch) = model.phase {
             let outputs = store.summary(of: batch).outputs
             if !outputs.isEmpty {
@@ -273,16 +324,23 @@ public final class OrbController {
         switch type {
         case .leftMouseDown:
             dragBaseline = pasteboard.changeCount
+            // A click anywhere else closes choices that were waiting to be picked.
+            if model.picking { withAnimation(Theme.fold) { collapse() } }
         case .leftMouseDragged:
             guard model.phase == .idle, pasteboard.changeCount != dragBaseline else { return }
             let types = pasteboard.types ?? []
             let promiseTypes = Set(NSFilePromiseReceiver.readableDraggedTypes)
             if types.contains(.fileURL) || types.contains(where: { promiseTypes.contains($0.rawValue) }) {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { model.phase = .armed }
+                // Grow into a big landing zone, so the target is easy to hit.
+                shrinkTask?.cancel()
+                model.layout = .landing(corner: prefs.corner)
+                applyFrame()
+                withAnimation(.spring(duration: 0.34, bounce: 0.3)) { model.phase = .armed }
             }
         case .leftMouseUp:
             if model.phase == .armed {
-                withAnimation(.easeOut(duration: 0.2)) { model.phase = .idle }
+                withAnimation(Theme.fold) { model.phase = .idle }
+                shrinkAfterFade(to: .idle(corner: prefs.corner))
             }
         default:
             break

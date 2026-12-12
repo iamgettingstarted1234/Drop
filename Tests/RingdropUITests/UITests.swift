@@ -198,6 +198,34 @@ struct SnapshotTests {
     @Test func photoFanLight() throws { try fan(for: ["IMG_4417.HEIC"], hovered: 4, name: "fan-photo-light", scheme: .light) }
     @Test func mixedFan() throws { try fan(for: ["scan.pdf", "receipt.jpg", "notes.md"], hovered: 0, name: "fan-mixed") }
 
+    @Test func landingZone() throws {
+        let model = OrbModel()
+        model.layout = .landing(corner: .bottomRight)
+        model.phase = .armed
+        let store = JobStore(converter: Converter(capabilities: capabilities), maxConcurrent: 1)
+        let size = model.layout.size
+        _ = try render(OrbRootView(model: model, store: store, onClick: {}), size: CGSize(width: size, height: size), name: "landing")
+    }
+
+    @Test func pickingFan() throws {
+        let urls = [URL(fileURLWithPath: "/tmp/holiday.mov")]
+        let model = OrbModel()
+        model.actions = catalog.actions(for: urls)
+        model.layout = FanLayout(count: model.actions.count, corner: .bottomRight)
+        model.phase = .choosing
+        model.revealed = true
+        model.picking = true
+        model.dragSummary = "holiday.mov · 48.2 MB"
+        let store = JobStore(converter: Converter(capabilities: capabilities), maxConcurrent: 1)
+        let size = model.layout.size
+        _ = try render(OrbRootView(model: model, store: store, onClick: {}), size: CGSize(width: size, height: size), name: "fan-picking")
+    }
+
+    @Test func welcome() throws {
+        _ = try render(WelcomeView(corner: .bottomRight, showMe: {}, done: {}).background(Theme.chip),
+                       size: CGSize(width: 640, height: 430), name: "welcome")
+    }
+
     @Test func idleOrb() throws {
         let model = OrbModel()
         let store = JobStore(converter: Converter(capabilities: capabilities), maxConcurrent: 1)

@@ -17,17 +17,19 @@ public struct MenuView: View {
     let catalog: () -> ActionCatalog
     let toolsMissing: Bool
     let openSettings: () -> Void
+    let showHelp: () -> Void
 
     @State private var targeted = false
 
     public init(store: JobStore, prefs: Preferences, picker: PickState, catalog: @escaping () -> ActionCatalog,
-                toolsMissing: Bool, openSettings: @escaping () -> Void) {
+                toolsMissing: Bool, openSettings: @escaping () -> Void, showHelp: @escaping () -> Void = {}) {
         self.store = store
         self.prefs = prefs
         self.picker = picker
         self.catalog = catalog
         self.toolsMissing = toolsMissing
         self.openSettings = openSettings
+        self.showHelp = showHelp
     }
 
     public var body: some View {
@@ -35,6 +37,9 @@ public struct MenuView: View {
             HStack {
                 Text("Ringdrop").font(.headline)
                 Spacer()
+                Button(action: showHelp) { Image(systemName: "questionmark.circle") }
+                    .buttonStyle(.borderless)
+                    .help("How to use Ringdrop")
                 Button(action: openSettings) { Image(systemName: "gearshape") }
                     .buttonStyle(.borderless)
                     .help("Settings")
@@ -90,11 +95,14 @@ public struct MenuView: View {
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(targeted ? Theme.accent : .secondary)
             Text("Drop files here").font(.callout.weight(.medium))
-            Button("Choose Files…", action: chooseFiles)
-                .controlSize(.small)
+            Text("or click to choose them").font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 18)
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture(perform: chooseFiles)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Choose files to convert")
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Theme.accent.opacity(targeted ? 0.08 : 0))
@@ -137,25 +145,47 @@ private struct ActionGrid: View {
                 Button("Cancel", action: cancel).buttonStyle(.borderless).font(.caption)
             }
             if actions.isEmpty {
-                Text("Nothing to do with these files yet.").font(.callout).foregroundStyle(.secondary)
+                Text("Ringdrop can't change this kind of file yet.").font(.callout).foregroundStyle(.secondary)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                    ForEach(actions) { action in
-                        Button { run(action) } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: action.symbol).font(.system(size: 15))
-                                Text(action.title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .help(action.detail)
+                Text("What do you want to make?").font(.subheadline.weight(.semibold))
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(actions) { action in ActionRow(action: action) { run(action) } }
                     }
                 }
+                .frame(maxHeight: 320)
             }
         }
+    }
+}
+
+private struct ActionRow: View {
+    let action: Action
+    let run: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: run) {
+            HStack(spacing: 10) {
+                Image(systemName: action.symbol)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Theme.color(for: action.group))
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(Theme.color(for: action.group).opacity(0.14)))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(action.title).font(.system(size: 12.5, weight: .semibold))
+                    Text(action.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .background(hovering ? Theme.accent.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(Theme.fade, value: hovering)
     }
 }
 

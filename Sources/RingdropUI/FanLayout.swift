@@ -73,6 +73,13 @@ struct FanLayout: Equatable {
         return CGVector(dx: (p.x - anchor.x) / length, dy: (p.y - anchor.y) / length)
     }
 
+    /// The window while a file is being dragged somewhere: big enough to hold a
+    /// glowing landing zone around the orb and its "Drop here" caption.
+    static func landing(corner: ScreenCorner) -> FanLayout { FanLayout(count: 0, corner: corner) }
+
+    /// Radius of the landing zone shown while a file is being dragged.
+    static let landingRadius: CGFloat = firstRadius + chipDiameter / 2
+
     /// The small window used while idle.
     static func idle(corner: ScreenCorner) -> FanLayout { FanLayout(count: 0, corner: corner, idle: true) }
 
