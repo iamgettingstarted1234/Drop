@@ -1,3 +1,6 @@
+// ProcessRunner: output, exit codes, cancelling, and lingering child processes.
+// No upper time limits on purpose, CI machines are too slow to time reliably.
+
 import Foundation
 import Testing
 @testable import DropCore

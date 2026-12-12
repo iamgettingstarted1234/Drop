@@ -1,3 +1,5 @@
+// What the circle, the fan of options and the caption look like, and how they move.
+
 import DropCore
 import SwiftUI
 

@@ -1,3 +1,6 @@
+// Two things from Apple's Vision framework, both on-device: pulling text out of
+// an image, and cutting the subject out from its background.
+
 import CoreGraphics
 import CoreImage
 import Foundation

@@ -1,3 +1,6 @@
+// Video and audio. Most of these use a fake ffmpeg, so they run on machines
+// without it. The ones that need the real thing skip themselves and say why.
+
 import Foundation
 import Testing
 @testable import DropCore

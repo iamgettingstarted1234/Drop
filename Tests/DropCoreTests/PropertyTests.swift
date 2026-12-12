@@ -1,3 +1,6 @@
+// Seeded random inputs, a few hundred per rule. Whatever comes in, these rules must
+// hold. If one fails it prints the seed, so you can replay that exact case.
+
 import AppKit
 import Foundation
 import Testing

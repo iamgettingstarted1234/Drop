@@ -1,3 +1,5 @@
+// Finding ffmpeg and ffprobe, and reading a file's duration, size and streams.
+
 import Foundation
 
 public struct MediaInfo: Sendable {

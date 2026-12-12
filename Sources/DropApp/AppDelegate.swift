@@ -1,3 +1,11 @@
+// The app itself: menu bar icon and its panel, the corner circle, Finder
+// Services, the welcome window on first launch.
+//
+// Notes:
+// - Files can also be dropped straight onto the menu bar icon, see the bottom.
+// - There is no visible menu bar, but Cmd-Q, Cmd-, and copy/paste still need a
+//   main menu to work, so a hidden one is set up.
+
 import AppKit
 import DropCore
 import DropUI

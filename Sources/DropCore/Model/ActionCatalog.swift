@@ -1,3 +1,10 @@
+// Which actions show up for which files. This is the file to read first if you
+// want to know what Drop can do, and where a new action gets added.
+//
+// Notes:
+// - Only actions that will actually work on this Mac are offered (see Capabilities).
+// - Ids are stable, the CLI and saved settings depend on them.
+
 import Foundation
 
 /// User-editable presets that shape the wheel.

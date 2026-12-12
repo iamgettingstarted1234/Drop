@@ -1,3 +1,10 @@
+// Runs a command (ffmpeg, ditto, ...) and gives back its output.
+//
+// Notes:
+// - Never blocks a thread while waiting, so lots of jobs can run at once.
+// - Cancelling the task kills the process.
+// - Doesn't wait forever if a child process leaves a grandchild holding the pipes.
+
 import Foundation
 
 public struct ProcessOutput: Sendable {

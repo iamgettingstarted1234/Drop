@@ -1,3 +1,11 @@
+// The corner circle. Owns its window and everything that happens to it:
+// noticing a drag, opening the fan, running the pick, moving the circle,
+// and letting clicks through to whatever is underneath.
+//
+// Notes:
+// - Drags are noticed with a global mouse monitor, which needs no permission.
+// - The window is a non-activating panel, so using it never steals focus.
+
 import AppKit
 import Observation
 import DropCore

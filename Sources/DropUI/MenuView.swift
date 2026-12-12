@@ -1,3 +1,6 @@
+// The panel you get by clicking the menu bar icon: drop area, file picker,
+// the list of options, and the jobs that are running or just finished.
+
 import AppKit
 import Observation
 import DropCore

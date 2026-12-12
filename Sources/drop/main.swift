@@ -1,3 +1,9 @@
+// The command line tool. Same engine as the app.
+//
+//   drop actions photo.heic          what can this become?
+//   drop run image.under-100kb *.heic
+//   drop doctor                      which tools were found?
+
 import Foundation
 import DropCore
 

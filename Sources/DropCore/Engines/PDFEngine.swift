@@ -1,3 +1,6 @@
+// PDFs: combine (images too), split, compress, rotate, password, to images, to text.
+// Locked PDFs are refused for every operation, not just some.
+
 import AppKit
 import CoreGraphics
 import Foundation

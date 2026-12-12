@@ -1,3 +1,6 @@
+// The queue. Every conversion you start lands here, runs a few at a time, and
+// reports progress and the result back to the circle and the menu.
+
 import Foundation
 import Observation
 import DropCore

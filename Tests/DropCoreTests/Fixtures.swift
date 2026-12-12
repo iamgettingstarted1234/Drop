@@ -1,3 +1,6 @@
+// Makes the test files (photos, pdfs, media) on the fly, so nothing binary
+// is checked in.
+
 import AppKit
 import CoreGraphics
 import CoreText

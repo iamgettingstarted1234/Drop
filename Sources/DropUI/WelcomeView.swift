@@ -1,3 +1,5 @@
+// The window you see the first time Drop opens.
+
 import SwiftUI
 
 /// The first thing a new user sees: what Drop is, in three steps anyone can

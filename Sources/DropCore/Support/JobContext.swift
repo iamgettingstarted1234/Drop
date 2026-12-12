@@ -1,3 +1,9 @@
+// One running job's workspace. Engines never write the final file directly:
+// they get a hidden temp path from here, and only when the job succeeds is it
+// moved next to the original under a name that doesn't clash.
+// On failure or cancel the temp files are deleted. The original is never touched.
+// Also the error messages people actually see.
+
 import Foundation
 
 public enum ConversionError: LocalizedError, Equatable {

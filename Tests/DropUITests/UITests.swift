@@ -1,3 +1,5 @@
+// Fan geometry, the queue, and snapshot renders. No windows are opened.
+
 import AppKit
 import Foundation
 import DropCore

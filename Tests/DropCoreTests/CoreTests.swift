@@ -1,3 +1,5 @@
+// The catalog, naming, and the basics of each kind of file.
+
 import Foundation
 import ImageIO
 import PDFKit

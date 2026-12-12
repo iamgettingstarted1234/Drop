@@ -1,3 +1,6 @@
+// Settings, saved in UserDefaults: which corner, show the circle or not,
+// how many jobs at once, size targets, where results go.
+
 import Foundation
 import Observation
 import DropCore

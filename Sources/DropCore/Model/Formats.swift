@@ -1,3 +1,5 @@
+// The output formats Drop knows, with the extension and type for each.
+
 import Foundation
 import UniformTypeIdentifiers
 

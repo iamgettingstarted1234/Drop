@@ -1,3 +1,6 @@
+// Fan geometry for random counts and corners: options don't overlap, stay
+// inside the window, and the caption never covers one.
+
 import AppKit
 import CoreGraphics
 import Foundation

@@ -1,3 +1,7 @@
+// Plain geometry for the fan: where each option sits on the rings around the
+// corner, how big the window has to be, and which option is under the pointer.
+// No views in here, so it's all tested directly.
+
 import CoreGraphics
 import Foundation
 

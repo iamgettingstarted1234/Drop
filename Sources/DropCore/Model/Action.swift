@@ -1,3 +1,7 @@
+// What an action is: an id like "image.under-100kb", a title for the chip,
+// a group (which decides its colour), and what it actually does.
+// Also the little "100kb" <-> bytes parser.
+
 import Foundation
 
 /// What a conversion does, independent of how it is shown.

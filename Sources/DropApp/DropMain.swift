@@ -1,3 +1,5 @@
+// Entry point. Starts the app as a menu bar app: no Dock icon, no main window.
+
 import AppKit
 
 @main

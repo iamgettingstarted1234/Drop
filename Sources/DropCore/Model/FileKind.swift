@@ -1,3 +1,6 @@
+// Sorts a file into image / video / audio / pdf / document / archive / other,
+// from its extension and what macOS says that type is.
+
 import Foundation
 import UniformTypeIdentifiers
 

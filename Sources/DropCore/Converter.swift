@@ -1,3 +1,6 @@
+// The front door of DropCore. Give it an action and some files, it picks the
+// engine and runs it. The app and the CLI both go through here.
+
 import Foundation
 
 /// Runs one job: an action applied to one input, or to all inputs for actions

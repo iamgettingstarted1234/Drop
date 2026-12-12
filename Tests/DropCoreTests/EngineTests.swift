@@ -1,3 +1,5 @@
+// Each engine on real files: what goes in, what comes out, and what it refuses.
+
 import AppKit
 import CoreGraphics
 import Foundation

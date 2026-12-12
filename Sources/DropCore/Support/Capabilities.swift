@@ -1,3 +1,6 @@
+// What this Mac can actually do: is ffmpeg there, can it write HEIC, AVIF...
+// Checked once at launch so the fan never offers something that will fail.
+
 import Foundation
 import ImageIO
 

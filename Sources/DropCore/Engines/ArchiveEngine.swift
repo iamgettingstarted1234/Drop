@@ -1,3 +1,9 @@
+// Making and opening archives: zip, tar.gz, 7z, dmg.
+//
+// Notes:
+// - Uses tools every Mac already has (ditto, bsdtar, hdiutil), 7z needs 7zz or 7z installed.
+// - Unpacking refuses symlinks that point outside the folder it made.
+
 import Foundation
 
 /// Archives through the tools every Mac ships with (ditto, bsdtar, hdiutil),

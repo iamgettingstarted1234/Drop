@@ -1,3 +1,6 @@
+// A small markdown to html converter, and csv to an html table.
+// Small on purpose: headings, lists, code, links, emphasis, tables. No plugins.
+
 import Foundation
 
 /// A small CommonMark-flavored Markdown to HTML converter: headings, paragraphs,

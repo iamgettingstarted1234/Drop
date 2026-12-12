@@ -1,3 +1,5 @@
+// Colours and animation timings, all in one place.
+
 import AppKit
 import DropCore
 import SwiftUI

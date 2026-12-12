@@ -1,3 +1,5 @@
+// The Settings window.
+
 import AppKit
 import DropCore
 import ServiceManagement

@@ -1,3 +1,12 @@
+// Everything with images: change format, resize, strip metadata, and the
+// "make it smaller than N KB" search.
+//
+// Notes:
+// - Re-encodes straight from the source, so colour profile, bit depth and
+//   orientation carry over.
+// - The size target finds the largest size that fits at 70% quality, then the
+//   best quality at that size. Full resolution if the budget allows.
+
 import CoreGraphics
 import Foundation
 import ImageIO

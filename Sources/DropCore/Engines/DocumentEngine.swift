@@ -1,3 +1,6 @@
+// Documents: txt, rtf, html, docx, odt, and markdown in. Mostly macOS's own
+// textutil. PDFs are laid out with Core Text, on Letter or A4 depending on region.
+
 import AppKit
 import CoreText
 import Foundation

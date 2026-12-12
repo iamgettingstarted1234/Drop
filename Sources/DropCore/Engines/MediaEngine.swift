@@ -1,3 +1,10 @@
+// Video and audio, all through ffmpeg.
+//
+// Notes:
+// - If the streams already fit the target, they're copied, not re-encoded.
+// - "Under N MB" works out the bitrate from the duration, checks the real size,
+//   and goes again with a lower bitrate if it missed.
+
 import Foundation
 
 /// Video and audio on ffmpeg, using Apple's VideoToolbox and AudioToolbox
