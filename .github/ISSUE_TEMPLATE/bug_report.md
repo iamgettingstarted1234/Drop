@@ -12,7 +12,7 @@ For example: dragged a 40 MB .mov onto the circle and chose "≤10 MB".
 **Your Mac**
 - macOS version:
 - Apple Silicon or Intel:
-- Ringdrop version (Settings, bottom):
-- Output of `ringdrop doctor` if you have the command-line tool:
+- Drop version (Settings, bottom):
+- Output of `drop doctor` if you have the command-line tool:
 
 A screenshot or the error text from the menu's Activity list helps a lot.

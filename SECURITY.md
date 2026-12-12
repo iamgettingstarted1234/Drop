@@ -1,6 +1,6 @@
 # Security
 
-Ringdrop runs entirely on your Mac and never sends files anywhere. It does run
+Drop runs entirely on your Mac and never sends files anywhere. It does run
 local tools (ffmpeg, cwebp, ditto, tar) on the files you give it, and it opens
 archives, so bugs in those paths matter.
 

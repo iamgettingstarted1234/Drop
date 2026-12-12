@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleExecutable</key><string>Ringdrop</string>
+    <key>CFBundleExecutable</key><string>Drop</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>CFBundleIdentifier</key><string>dev.ringdrop.Ringdrop</string>
+    <key>CFBundleIdentifier</key><string>dev.drop.Drop</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>Ringdrop</string>
-    <key>CFBundleDisplayName</key><string>Ringdrop</string>
+    <key>CFBundleName</key><string>Drop</string>
+    <key>CFBundleDisplayName</key><string>Drop</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
@@ -28,9 +28,9 @@
     <key>NSServices</key>
     <array>
         <dict>
-            <key>NSMenuItem</key><dict><key>default</key><string>Convert with Ringdrop</string></dict>
-            <key>NSMessage</key><string>convertWithRingdrop</string>
-            <key>NSPortName</key><string>Ringdrop</string>
+            <key>NSMenuItem</key><dict><key>default</key><string>Convert with Drop</string></dict>
+            <key>NSMessage</key><string>convertWithDrop</string>
+            <key>NSPortName</key><string>Drop</string>
             <key>NSRequiredContext</key><dict/>
             <key>NSSendFileTypes</key><array><string>public.item</string></array>
         </dict>

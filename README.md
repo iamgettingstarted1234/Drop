@@ -1,4 +1,4 @@
-# ringdrop
+# drop
 
 A little circle that sits in the corner of your Mac. Drag a file onto it, a fan of options pops out (jpg, under 1 MB, mp4, compress pdf, zip, that kind of thing), let go on one and the new file shows up next to the old one. That's it.
 
@@ -14,10 +14,10 @@ Video and audio need ffmpeg: `brew install ffmpeg`. Images, pdfs and docs work w
 
 ## how it works
 
-Everything runs locally. Each file type maps to a list of actions (`Sources/RingdropCore/Model/ActionCatalog.swift`), and each action goes to an engine that wraps whatever macOS already has: ImageIO for images, PDFKit for pdfs, ffmpeg for video/audio. The fan UI is SwiftUI, and there's a CLI on top of the same core:
+Everything runs locally. Each file type maps to a list of actions (`Sources/DropCore/Model/ActionCatalog.swift`), and each action goes to an engine that wraps whatever macOS already has: ImageIO for images, PDFKit for pdfs, ffmpeg for video/audio. The fan UI is SwiftUI, and there's a CLI on top of the same core:
 
 ```
-swift run ringdrop run image.under-100kb photo.heic
+swift run drop run image.under-100kb photo.heic
 ```
 
 To build it yourself: `scripts/build-app.sh --install`.

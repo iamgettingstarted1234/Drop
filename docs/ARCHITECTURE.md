@@ -1,10 +1,10 @@
 # Architecture
 
-Ringdrop has four parts. Each one depends only on those to its left.
+Drop has four parts. Each one depends only on those to its left.
 
 ```mermaid
 flowchart LR
-    subgraph Core["RingdropCore (library)"]
+    subgraph Core["DropCore (library)"]
         Catalog["ActionCatalog<br/>which choices fit these files"]
         Converter["Converter<br/>runs one job"]
         Context["JobContext<br/>staging, naming, progress"]
@@ -12,14 +12,14 @@ flowchart LR
         Catalog --> Converter --> Context
         Converter --> Engines
     end
-    subgraph UI["RingdropUI (library)"]
+    subgraph UI["DropUI (library)"]
         Fan["FanLayout<br/>geometry + hit testing"]
         Orb["OrbController<br/>floating panel, drag lifecycle"]
         Store["JobStore<br/>queue, limits, batches"]
         Views["SwiftUI views<br/>orb, fan, menu, settings"]
     end
-    App["RingdropApp<br/>status item, popover, Services"]
-    CLI["ringdrop CLI"]
+    App["DropApp<br/>status item, popover, Services"]
+    CLI["drop CLI"]
     Core --> UI --> App
     Core --> CLI
 ```
@@ -47,11 +47,11 @@ flowchart LR
 
 ## Adding an action
 
-1. Add a case to `Operation` in `Sources/RingdropCore/Model/Action.swift`.
+1. Add a case to `Operation` in `Sources/DropCore/Model/Action.swift`.
 2. Implement it in the matching engine. Get output paths from `ctx.output(for:suffix:ext:)` and report progress with `ctx.progress(_:)`. Return a short note or `nil`.
 3. Dispatch it in `Converter.perform`.
 4. Offer it in `ActionCatalog` for the right file kinds, with an id (`image.something`), a short chip title, a one-sentence detail and an SF Symbol.
-5. Add a test in `Tests/RingdropCoreTests` that builds a real input with `Fixtures` and checks the output.
+5. Add a test in `Tests/DropCoreTests` that builds a real input with `Fixtures` and checks the output.
 
 The CLI and the app pick it up automatically.
 
@@ -59,5 +59,5 @@ The CLI and the app pick it up automatically.
 
 `swift test` runs two suites:
 
-- **RingdropCoreTests**: every engine on real files generated at test time (noisy photos, scanned PDFs, ffmpeg test video and tones). It also covers cancellation and cleanup.
-- **RingdropUITests**: no window is ever shown. It checks fan geometry for all four corners and 1–24 choices (no overlaps, nothing clipped, the caption never covers a chip, the orb never moves), runs real batches through `JobStore`, and renders the views to `docs/screenshots/` with `ImageRenderer`. Live materials need a window, so snapshots set the `solidSurfaces` environment flag.
+- **DropCoreTests**: every engine on real files generated at test time (noisy photos, scanned PDFs, ffmpeg test video and tones). It also covers cancellation and cleanup.
+- **DropUITests**: no window is ever shown. It checks fan geometry for all four corners and 1–24 choices (no overlaps, nothing clipped, the caption never covers a chip, the orb never moves), runs real batches through `JobStore`, and renders the views to `docs/screenshots/` with `ImageRenderer`. Live materials need a window, so snapshots set the `solidSurfaces` environment flag.

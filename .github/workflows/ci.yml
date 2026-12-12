@@ -44,7 +44,7 @@ jobs:
       - name: Install ffmpeg and cwebp
         run: brew install ffmpeg webp
       - name: Show detected tools
-        run: swift run ringdrop doctor
+        run: swift run drop doctor
       - name: Run every test
         run: |
           mkdir -p build
@@ -84,11 +84,11 @@ jobs:
       - name: Check the DMG mounts and the app is signed
         run: |
           mnt=$(mktemp -d)
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" build/Ringdrop-*.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" build/Drop-*.dmg
           test -L "$mnt/Applications"
-          codesign -v --deep --strict "$mnt/Ringdrop.app"
+          codesign -v --deep --strict "$mnt/Drop.app"
           hdiutil detach "$mnt"
       - uses: actions/upload-artifact@v4
         with:
-          name: Ringdrop-dmg
-          path: build/Ringdrop-*.dmg
+          name: Drop-dmg
+          path: build/Drop-*.dmg

@@ -26,19 +26,19 @@ jobs:
       - name: Build DMG
         run: scripts/make-dmg.sh "${GITHUB_REF_NAME#v}"
       - name: Checksum
-        run: cd build && shasum -a 256 Ringdrop-*.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: cd build && shasum -a 256 Drop-*.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            build/Ringdrop-*.dmg
+            build/Drop-*.dmg
             build/SHA256SUMS.txt
           generate_release_notes: true
           body: |
             ## Install
             1. Download the `.dmg` below and open it.
-            2. Drag **Ringdrop** onto the **Applications** folder.
-            3. First open: Ringdrop is not notarized. Double-click it once, close the warning, then go to **System Settings > Privacy & Security** and click **Open Anyway**. (On macOS 14 you can instead right-click it and choose **Open**.)
-            4. Terminal alternative: `xattr -dr com.apple.quarantine /Applications/Ringdrop.app`
+            2. Drag **Drop** onto the **Applications** folder.
+            3. First open: Drop is not notarized. Double-click it once, close the warning, then go to **System Settings > Privacy & Security** and click **Open Anyway**. (On macOS 14 you can instead right-click it and choose **Open**.)
+            4. Terminal alternative: `xattr -dr com.apple.quarantine /Applications/Drop.app`
 
             Requires macOS 14 or later.

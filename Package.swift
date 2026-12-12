@@ -2,20 +2,20 @@
 import PackageDescription
 
 let package = Package(
-    name: "Ringdrop",
+    name: "Drop",
     platforms: [.macOS(.v14)],
     products: [
-        .library(name: "RingdropCore", targets: ["RingdropCore"]),
-        .library(name: "RingdropUI", targets: ["RingdropUI"]),
-        .executable(name: "ringdrop", targets: ["ringdrop"]),
-        .executable(name: "RingdropApp", targets: ["RingdropApp"]),
+        .library(name: "DropCore", targets: ["DropCore"]),
+        .library(name: "DropUI", targets: ["DropUI"]),
+        .executable(name: "drop", targets: ["drop"]),
+        .executable(name: "DropApp", targets: ["DropApp"]),
     ],
     targets: [
-        .target(name: "RingdropCore"),
-        .executableTarget(name: "ringdrop", dependencies: ["RingdropCore"]),
-        .target(name: "RingdropUI", dependencies: ["RingdropCore"]),
-        .executableTarget(name: "RingdropApp", dependencies: ["RingdropCore", "RingdropUI"]),
-        .testTarget(name: "RingdropCoreTests", dependencies: ["RingdropCore"]),
-        .testTarget(name: "RingdropUITests", dependencies: ["RingdropCore", "RingdropUI"]),
+        .target(name: "DropCore"),
+        .executableTarget(name: "drop", dependencies: ["DropCore"]),
+        .target(name: "DropUI", dependencies: ["DropCore"]),
+        .executableTarget(name: "DropApp", dependencies: ["DropCore", "DropUI"]),
+        .testTarget(name: "DropCoreTests", dependencies: ["DropCore"]),
+        .testTarget(name: "DropUITests", dependencies: ["DropCore", "DropUI"]),
     ]
 )
