@@ -113,7 +113,9 @@ struct ImageTests {
     @Test func convertsToEveryWritableFormat() async throws {
         let f = try Fixtures()
         let photo = try f.photo(width: 800, height: 600)
-        for id in ["image.png", "image.heic", "image.avif"] {
+        let caps = Capabilities.detect()
+        let ids = ["image.png"] + (caps.canWrite(.heic) ? ["image.heic"] : []) + (caps.canWrite(.avif) ? ["image.avif"] : [])
+        for id in ids {
             let result = try await f.run(id, [photo])
             #expect(imageSize(result.outputs[0]) == (800, 600), "\(id)")
         }

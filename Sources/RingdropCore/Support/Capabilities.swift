@@ -17,13 +17,30 @@ public struct Capabilities: Sendable {
     }
 
     public static func detect() -> Capabilities {
+        // Listed is not the same as working: virtual Macs list HEIC and AVIF
+        // but have no encoder, so those two are probed with a real encode.
         let writable = Set((CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? [])
+            .filter { type in
+                [ImageFormat.heic, .avif].contains { $0.utType.identifier == type } ? encodes(type) : true
+            }
         return Capabilities(
             ffmpeg: FFmpeg.locate(),
             sevenZip: ToolLocator.find(["7zz", "7z"], env: "RINGDROP_7Z"),
             cwebp: ToolLocator.find(["cwebp"], env: "RINGDROP_CWEBP"),
             writableImageTypes: writable
         )
+    }
+
+    /// Encodes an 8×8 image in memory to see whether `type` really works here.
+    static func encodes(_ type: String) -> Bool {
+        guard let context = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let image = context.makeImage() else { return false }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, type as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) && data.length > 0
     }
 
     public func canWrite(_ format: ImageFormat) -> Bool {
