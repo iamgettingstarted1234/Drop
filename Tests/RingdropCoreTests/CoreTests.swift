@@ -290,6 +290,20 @@ struct DocumentTests {
 
 @Suite("Archives")
 struct ArchiveTests {
+    @Test func dropsLinksThatEscapeTheArchive() throws {
+        let f = try Fixtures()
+        let root = f.dir.appendingPathComponent("unpacked")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("docs"), withIntermediateDirectories: true)
+        try "hi".write(to: root.appendingPathComponent("docs/readme.txt"), atomically: true, encoding: .utf8)
+        let fm = FileManager.default
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("ssh").path, withDestinationPath: "/Users/someone/.ssh")
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("up").path, withDestinationPath: "../../etc")
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("readme").path, withDestinationPath: "docs/readme.txt")
+        try ArchiveEngine.rejectEscapingLinks(in: root)
+        let left = try fm.contentsOfDirectory(atPath: root.path).sorted()
+        #expect(left == ["docs", "readme"])
+    }
+
     @Test func zipAndExtractRoundTrip() async throws {
         let f = try Fixtures()
         let a = try f.file("a.txt", "alpha")

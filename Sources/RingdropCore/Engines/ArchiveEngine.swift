@@ -60,10 +60,11 @@ enum ArchiveEngine {
         case "dmg":
             try await extractDiskImage(input, into: scratch)
         case "gz" where !input.lastPathComponent.lowercased().hasSuffix(".tar.gz"):
-            let target = scratch.appendingPathComponent(JobContext.baseName(of: input))
-            let result = try await ProcessRunner.run(gzip, ["-dc", input.path])
+            // Decompress a clone in place, so a large file never has to fit in memory.
+            let copy = scratch.appendingPathComponent(JobContext.baseName(of: input) + ".gz")
+            try FileManager.default.copyItem(at: input, to: copy)
+            let result = try await ProcessRunner.run(gzip, ["-d", "-f", copy.path])
             guard result.status == 0 else { throw ConversionError.failed(failure(result, "Could not decompress")) }
-            try result.stdout.write(to: target)
         case "7z" where ctx.capabilities.sevenZip != nil:
             let result = try await ProcessRunner.run(ctx.capabilities.sevenZip!, ["x", "-y", "-bso0", "-bsp0", "-o\(scratch.path)", input.path])
             guard result.status == 0 else { throw ConversionError.failed(failure(result, "Could not extract")) }
@@ -73,6 +74,7 @@ enum ArchiveEngine {
             guard result.status == 0 else { throw ConversionError.failed(failure(result, "Could not extract \(input.lastPathComponent)")) }
         }
         ctx.progress(0.8)
+        try rejectEscapingLinks(in: scratch)
 
         let fm = FileManager.default
         let items = try fm.contentsOfDirectory(at: scratch, includingPropertiesForKeys: nil)
@@ -101,10 +103,31 @@ enum ArchiveEngine {
             try? FileManager.default.removeItem(at: mountPoint)
         }
         let items = try FileManager.default.contentsOfDirectory(at: mountPoint, includingPropertiesForKeys: nil)
-            .filter { !$0.lastPathComponent.hasPrefix(".") && !$0.lastPathComponent.hasPrefix("Applications") }
+            .filter { item in
+                // Skip hidden files and the usual "drag here to install" link to /Applications.
+                let isLink = (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) ?? false
+                return !item.lastPathComponent.hasPrefix(".") && !(isLink && item.lastPathComponent == "Applications")
+            }
         for item in items {
             let result = try await ProcessRunner.run(ditto, [item.path, scratch.appendingPathComponent(item.lastPathComponent).path])
             guard result.status == 0 else { throw ConversionError.failed(failure(result, "Could not copy from disk image")) }
+        }
+    }
+
+    /// Deletes symbolic links that point outside the extracted folder, so an
+    /// archive cannot plant a link to, say, ~/.ssh next to the user's files.
+    static func rejectEscapingLinks(in root: URL) throws {
+        let fm = FileManager.default
+        let base = root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.isSymbolicLinkKey]) else { return }
+        for case let item as URL in walker {
+            guard (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true,
+                  let destination = try? fm.destinationOfSymbolicLink(atPath: item.path) else { continue }
+            let target = destination.hasPrefix("/")
+                ? URL(fileURLWithPath: destination)
+                : item.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(destination)
+            let resolved = target.standardizedFileURL.path
+            if !resolved.hasPrefix(base) { try fm.removeItem(at: item) }
         }
     }
 
