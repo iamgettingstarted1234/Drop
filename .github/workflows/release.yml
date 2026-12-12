@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg and cwebp (tests only)
+        run: brew install ffmpeg webp
+      - name: Test
+        run: swift test
+      - name: Build DMG
+        run: scripts/make-dmg.sh "${GITHUB_REF_NAME#v}"
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/Ringdrop-*.dmg
+          body: |
+            ## Install
+            1. Download the `.dmg` below and open it.
+            2. Drag **Ringdrop** onto the **Applications** folder.
+            3. First open: Ringdrop is not notarized. Double-click it once, close the warning, then go to **System Settings > Privacy & Security** and click **Open Anyway**. (On macOS 14 you can instead right-click it and choose **Open**.)
+            4. Terminal alternative: `xattr -dr com.apple.quarantine /Applications/Ringdrop.app`
+
+            Requires macOS 14 or later.
