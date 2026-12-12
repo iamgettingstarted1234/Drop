@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1
+
+- The corner circle no longer blocks clicks on whatever is under it. Only
+  the circle itself takes clicks; everything beside it reaches the app
+  underneath, including while a job is running.
+- Drag the circle to move it. It springs to the nearest corner of the
+  display you let go on.
+- Show or hide the circle from the eye button in the menu bar panel.
+
 ## 0.2.0
 
 - The app is now called **Drop** everywhere: the app, the menu, the
