@@ -2,7 +2,7 @@
 
 A little circle that sits in the corner of your Mac. Drag a file onto it, a fan of options pops out (jpg, under 1 MB, mp4, compress pdf, zip, that kind of thing), let go on one and the new file shows up next to the old one. That's it.
 
-I made it for fun in about 3-4 hours. There are a hundred apps that do this already, I just wanted my own.
+I made it for fun in about 3-4 hours.
 
 <img src="docs/screenshots/fan-video.png" width="420">
 
