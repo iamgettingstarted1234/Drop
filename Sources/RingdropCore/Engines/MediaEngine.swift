@@ -23,7 +23,7 @@ enum MediaEngine {
             }
         case .webm:
             guard ff.has("libvpx-vp9") else { throw ConversionError.toolMissing("ffmpeg with libvpx") }
-            let audio: [String] = info.hasAudio ? (ff.has("libopus") ? ["-c:a", "libopus", "-b:a", "128k"] : ["-c:a", "libvorbis"]) : ["-an"]
+            let audio: [String] = info.hasAudio ? (ff.has("libopus") ? ["-c:a", "libopus", "-b:a", "160k"] : ["-c:a", "libvorbis"]) : ["-an"]
             try await ff.run([
                 "-i", input.path, "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1",
                 "-deadline", "good", "-cpu-used", "4",
@@ -40,7 +40,7 @@ enum MediaEngine {
                 try await ff.run(args + [output.path], duration: info.duration, progress: progress)
                 return "Remuxed without re-encoding (instant, lossless)"
             }
-            var args = ["-i", input.path, "-map", "0:v:0", "-map", "0:a?"] + videoArgs(codec ?? .h264, ff: ff) + audioArgsForMP4(info, ff: ff)
+            var args = ["-i", input.path, "-map", "0:v:0", "-map", "0:a?"] + videoArgs(codec ?? .h264, ff: ff, tenBit: info.tenBit) + audioArgsForMP4(info, ff: ff)
             if format == .mp4 { args += ["-movflags", "+faststart"] }
             try await ff.run(args + [output.path], duration: info.duration, progress: progress)
             return hardwareNote(codec ?? .h264, ff: ff)
@@ -102,7 +102,7 @@ enum MediaEngine {
         let info = try await ff.probe(input)
         let maxSeconds = 60.0
         let output = ctx.output(for: input, suffix: nil, ext: "gif")
-        let filter = "fps=15,scale='min(640,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+        let filter = "fps=20,scale='min(720,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle"
         var args = ["-i", input.path]
         if info.duration > maxSeconds { args += ["-t", "\(Int(maxSeconds))"] }
         try await ff.run(args + ["-filter_complex", filter, "-loop", "0", output.path],
@@ -143,7 +143,7 @@ enum MediaEngine {
         let output = ctx.output(for: input, suffix: "rotated", ext: "mp4")
         let codec: VideoCodec = info.videoCodec == "hevc" ? .hevc : .h264
         try await ff.run(["-i", input.path, "-map", "0:v:0", "-map", "0:a?", "-vf", "transpose=1"]
-            + videoArgs(codec, ff: ff) + audioArgsForMP4(info, ff: ff) + ["-movflags", "+faststart", output.path],
+            + videoArgs(codec, ff: ff, tenBit: info.tenBit) + audioArgsForMP4(info, ff: ff) + ["-movflags", "+faststart", output.path],
             duration: info.duration) { ctx.progress($0) }
         return nil
     }
@@ -205,16 +205,21 @@ enum MediaEngine {
 
     // MARK: Encoder choices
 
-    static func videoArgs(_ codec: VideoCodec, ff: FFmpeg) -> [String] {
-        switch codec {
+    static func videoArgs(_ codec: VideoCodec, ff: FFmpeg, tenBit: Bool = false) -> [String] {
+        if codec == .hevc, tenBit {
+            return ff.has("hevc_videotoolbox")
+                ? ["-c:v", "hevc_videotoolbox", "-q:v", "62", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"]
+                : ["-c:v", "libx265", "-preset", "slow", "-crf", "22", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1"]
+        }
+        return switch codec {
         case .h264:
             ff.has("h264_videotoolbox")
-                ? ["-c:v", "h264_videotoolbox", "-q:v", "60", "-pix_fmt", "yuv420p"]
-                : ["-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p"]
+                ? ["-c:v", "h264_videotoolbox", "-q:v", "68", "-pix_fmt", "yuv420p"]
+                : ["-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p"]
         case .hevc:
             ff.has("hevc_videotoolbox")
-                ? ["-c:v", "hevc_videotoolbox", "-q:v", "55", "-tag:v", "hvc1"]
-                : ["-c:v", "libx265", "-preset", "medium", "-crf", "26", "-tag:v", "hvc1"]
+                ? ["-c:v", "hevc_videotoolbox", "-q:v", "62", "-tag:v", "hvc1"]
+                : ["-c:v", "libx265", "-preset", "slow", "-crf", "22", "-tag:v", "hvc1"]
         }
     }
 
@@ -234,7 +239,7 @@ enum MediaEngine {
     static func audioArgs(_ format: AudioFormat, sourceCodec: String?, ff: FFmpeg) -> [String] {
         switch format {
         case .mp3:
-            sourceCodec == "mp3" ? ["-c:a", "copy"] : ["-c:a", ff.has("libmp3lame") ? "libmp3lame" : "mp3", "-q:a", "2"]
+            sourceCodec == "mp3" ? ["-c:a", "copy"] : ["-c:a", ff.has("libmp3lame") ? "libmp3lame" : "mp3", "-q:a", "0"]
         case .m4a:
             sourceCodec == "aac" ? ["-c:a", "copy"] : ["-c:a", ff.has("aac_at") ? "aac_at" : "aac", "-b:a", "256k"]
         case .wav:
@@ -244,7 +249,7 @@ enum MediaEngine {
         case .flac:
             ["-c:a", "flac", "-compression_level", "8"]
         case .opus:
-            ["-c:a", ff.has("libopus") ? "libopus" : "opus", "-b:a", "128k"]
+            ["-c:a", ff.has("libopus") ? "libopus" : "opus", "-b:a", "160k"]
         }
     }
 

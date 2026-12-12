@@ -8,6 +8,8 @@ public struct MediaInfo: Sendable {
     public var height: Int
     public var videoCodec: String?
     public var audioCodec: String?
+    /// 10-bit or higher video (HDR from iPhones, ProRes, etc.).
+    public var tenBit: Bool = false
 }
 
 /// Thin wrapper around the ffmpeg and ffprobe binaries.
@@ -56,7 +58,9 @@ public struct FFmpeg: Sendable {
             width: width,
             height: height,
             videoCodec: video?["codec_name"] as? String,
-            audioCodec: audio?["codec_name"] as? String
+            audioCodec: audio?["codec_name"] as? String,
+            tenBit: ((video?["pix_fmt"] as? String) ?? "").contains("10")
+                || ((video?["pix_fmt"] as? String) ?? "").contains("12")
         )
     }
 
