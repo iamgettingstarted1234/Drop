@@ -136,7 +136,7 @@ public struct ActionCatalog: Sendable {
             list.append(Action(id: "video.mp4", title: "MP4", detail: "Convert to MP4 (copies streams when possible)",
                                symbol: "film", group: .convert, operation: .videoConvert(.mp4, nil)))
         }
-        list.append(Action(id: "video.hevc", title: "HEVC", detail: "Re-encode as HEVC: same look, about half the size",
+        list.append(Action(id: "video.hevc", title: "HEVC", detail: "Re-encode as HEVC: smaller at the same look",
                            symbol: "film", group: .shrink, operation: .videoConvert(.mp4, .hevc)))
         if extensions != ["mov"] {
             list.append(Action(id: "video.mov", title: "MOV", detail: "Convert to QuickTime MOV",
