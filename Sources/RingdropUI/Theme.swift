@@ -9,10 +9,12 @@ enum Theme {
     // MARK: Colour
 
     static let accent = Color(light: 0x1F6FEB, dark: 0x4C8DFF)
+    /// Fill behind white text (highlighted chips, buttons): 4.5:1 or better in both appearances.
+    static let accentFill = Color(light: 0x1A5FD0, dark: 0x2F6FE0)
     /// The top of the accent gradient, for highlighted chips and the progress ring.
-    static let accentLift = Color(light: 0x4A8DF5, dark: 0x7AACFF)
-    static let success = Color(light: 0x1A9E5F, dark: 0x3DD68C)
-    static let failure = Color(light: 0xD5462F, dark: 0xFF6A55)
+    static let accentLift = Color(light: 0x3F7FE8, dark: 0x4C8DFF)
+    static let success = Color(light: 0x137A49, dark: 0x3DD68C)
+    static let failure = Color(light: 0xC23A24, dark: 0xFF6A55)
 
     /// Solid fills, used in snapshots and under the materials in live windows.
     static let backdrop = Color(light: 0xF2F3F6, dark: 0x111317)

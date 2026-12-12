@@ -37,15 +37,20 @@ public struct MenuView: View {
             HStack {
                 Text("Ringdrop").font(.headline)
                 Spacer()
-                Button(action: showHelp) { Image(systemName: "questionmark.circle") }
-                    .buttonStyle(.borderless)
-                    .help("How to use Ringdrop")
-                Button(action: openSettings) { Image(systemName: "gearshape") }
-                    .buttonStyle(.borderless)
-                    .help("Settings")
-                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
-                    .buttonStyle(.borderless)
-                    .help("Quit Ringdrop")
+                Group {
+                    Button(action: showHelp) { Label("How to use Ringdrop", systemImage: "questionmark.circle") }
+                        .help("How to use Ringdrop")
+                    Button(action: openSettings) { Label("Settings", systemImage: "gearshape") }
+                        .help("Settings")
+                        .keyboardShortcut(",", modifiers: .command)
+                    Button { NSApp.terminate(nil) } label: { Label("Quit Ringdrop", systemImage: "power") }
+                        .help("Quit Ringdrop")
+                        .keyboardShortcut("q", modifiers: .command)
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .frame(minWidth: 26, minHeight: 26)
+                .contentShape(Rectangle())
             }
 
             if picker.urls.isEmpty {
@@ -60,9 +65,26 @@ public struct MenuView: View {
             }
 
             if toolsMissing {
-                Label("Video and audio need ffmpeg: brew install ffmpeg", systemImage: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Video and sound need a free helper called ffmpeg.", systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text("brew install ffmpeg")
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("brew install ffmpeg", forType: .string)
+                        }
+                        .controlSize(.small)
+                        Link("What's this?", destination: URL(string: "https://brew.sh")!)
+                            .font(.caption)
+                    }
+                    Text("Paste it into Terminal, then reopen Ringdrop.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if !store.jobs.isEmpty {
@@ -90,6 +112,14 @@ public struct MenuView: View {
     }
 
     private var dropZone: some View {
+        Button(action: chooseFiles) { dropZoneLabel }
+            .buttonStyle(.plain)
+            .keyboardShortcut("o", modifiers: .command)
+            .accessibilityLabel("Choose files to convert")
+            .accessibilityHint("Or drop files here")
+    }
+
+    private var dropZoneLabel: some View {
         VStack(spacing: 8) {
             Image(systemName: "tray.and.arrow.down")
                 .font(.system(size: 26, weight: .light))
@@ -100,9 +130,6 @@ public struct MenuView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 18)
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .onTapGesture(perform: chooseFiles)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Choose files to convert")
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Theme.accent.opacity(targeted ? 0.08 : 0))
@@ -246,10 +273,10 @@ private struct JobRow: View {
     @ViewBuilder private var trailing: some View {
         switch job.state {
         case .queued, .running:
-            Button(action: cancel) { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Cancel")
+            Button(action: cancel) { Label("Cancel", systemImage: "xmark") }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Cancel")
         case .done(let result):
             Button { NSWorkspace.shared.activateFileViewerSelecting(result.outputs) } label: {
-                Image(systemName: "magnifyingglass")
+                Label("Show in Finder", systemImage: "magnifyingglass").labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
             .help("Show in Finder")

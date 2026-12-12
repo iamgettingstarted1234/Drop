@@ -13,13 +13,13 @@ public enum ConversionError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .unsupported(let what): "Not supported: \(what)"
-        case .toolMissing(let tool): "\(tool) is not installed. Install it with: brew install \(tool == "ffprobe" ? "ffmpeg" : tool)"
-        case .cannotRead(let url): "Could not read \(url.lastPathComponent)"
+        case .unsupported(let what): "This Mac can't do that yet (\(what))"
+        case .toolMissing(let tool): "This needs a free helper called \(tool == "ffprobe" ? "ffmpeg" : tool). Install it in Terminal with: brew install \(tool == "ffprobe" ? "ffmpeg" : tool)"
+        case .cannotRead(let url): "Couldn't open \(url.lastPathComponent). It may be damaged or still downloading."
         case .failed(let message): message
         case .targetUnreachable(let message): message
-        case .noSubject: "No clear subject found to cut out"
-        case .noText: "No text found"
+        case .noSubject: "Couldn't find a person or object to cut out"
+        case .noText: "Didn't find any words in this file"
         case .alreadyOptimal(let message): message
         }
     }

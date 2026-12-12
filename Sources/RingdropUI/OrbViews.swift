@@ -28,6 +28,8 @@ struct OrbRootView: View {
     let store: JobStore
     let onClick: () -> Void
     var onPick: (Int) -> Void = { _ in }
+    /// Right-click menu on the orb: move it, hide it, open the menu, quit.
+    var orbMenu: OrbMenu = .init()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -56,9 +58,19 @@ struct OrbRootView: View {
                 .position(layout.anchor)
                 .onTapGesture(perform: onClick)
                 .onHover { inside in withAnimation(Theme.fade) { model.mouseInside = inside } }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Ringdrop")
+                .accessibilityValue(caption.map { [$0.title, $0.detail].filter { !$0.isEmpty }.joined(separator: ", ") } ?? "Drop files here")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default, onClick)
+                .contextMenu { orbMenu.items }
         }
         .frame(width: layout.size, height: layout.size, alignment: .topLeading)
         .animation(Theme.fade, value: caption)
+        // Always solid in the orb window. Materials are AppKit views, and
+        // animating their scale while the window resizes crashed AppKit with a
+        // non-finite transform. Solid fills are also cheaper to draw.
+        .environment(\.solidSurfaces, true)
     }
 
     /// One chip: it springs out of the orb along its ray, ring by ring, and
@@ -80,6 +92,8 @@ struct OrbRootView: View {
                 if inside { model.hovered = index } else if model.hovered == index { model.hovered = nil }
             }
             .onTapGesture { onPick(index) }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default) { onPick(index) }
             .scaleEffect(revealed ? (hovered ? 1.12 : 1) : (reduceMotion ? 1 : 0.35))
             .opacity(revealed ? 1 : 0)
             .position(revealed ? target : start)
@@ -96,7 +110,10 @@ struct OrbRootView: View {
         switch model.phase {
         case .choosing:
             if model.actions.isEmpty {
-                return .init(title: "Ringdrop can't change this kind of file yet", detail: model.dragSummary, tone: .muted)
+                return model.needsFFmpeg
+                    ? .init(title: "Video and sound need a free helper", detail: model.dragSummary, tone: .muted,
+                            hint: "Click the menu bar icon to see how")
+                    : .init(title: "Ringdrop can't change this kind of file yet", detail: model.dragSummary, tone: .muted)
             }
             if let index = model.hovered, model.actions.indices.contains(index) {
                 return .init(title: model.actions[index].detail, detail: model.dragSummary, tone: .normal,
@@ -124,10 +141,11 @@ struct OrbRootView: View {
     static func resultCaption(_ s: JobStore.BatchSummary) -> CaptionView.Caption {
         if s.failed > 0 {
             let title = s.failed == s.total ? "That didn't work" : "\(s.failed) of \(s.total) didn't work"
-            return .init(title: title, detail: s.message ?? "", tone: .error, hint: "Click the circle for details")
+            return .init(title: title, detail: s.message ?? "", tone: .error,
+                         hint: s.outputs.isEmpty ? "Click the circle for details" : "Click the circle to see what was saved")
         }
         if s.outputs.isEmpty {
-            return .init(title: s.message ?? "Nothing to do", detail: "Your file is already fine as it is", tone: .muted)
+            return .init(title: s.message ?? "Your file is already as good as it gets", detail: "Nothing was changed", tone: .muted)
         }
         let files = s.outputs.count == 1 ? s.outputs[0].lastPathComponent : "\(s.outputs.count) files"
         var detail = "\(ByteFormat.string(s.inputBytes)) → \(ByteFormat.string(s.outputBytes))"
@@ -204,7 +222,7 @@ private struct ChipView: View {
             ZStack {
                 Circle().fill(solid ? AnyShapeStyle(Theme.chip) : AnyShapeStyle(.regularMaterial))
                 Circle()
-                    .fill(LinearGradient(colors: [Theme.accentLift, Theme.accent], startPoint: .top, endPoint: .bottom))
+                    .fill(LinearGradient(colors: [Theme.accentLift, Theme.accentFill], startPoint: .top, endPoint: .bottom))
                     .opacity(highlighted ? 1 : 0)
             }
             .shadow(color: (highlighted ? Theme.accent : .black).opacity(highlighted ? 0.45 : 0.22),
@@ -214,8 +232,9 @@ private struct ChipView: View {
         .overlay(alignment: .topTrailing) {
             GroupDot(group: action.group, onAccent: highlighted).offset(x: -7, y: 7)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(action.detail)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(action.title.replacingOccurrences(of: "≤", with: "Under "))
+        .accessibilityHint(action.detail)
     }
 }
 
@@ -309,18 +328,8 @@ struct OrbView: View {
             // One expanding ring when a batch finishes.
             Circle()
                 .strokeBorder(finishColor, lineWidth: 2)
-                .keyframeAnimator(initialValue: Ripple(), trigger: finishedBatch) { ring, value in
-                    ring.scaleEffect(value.scale).opacity(value.opacity)
-                } keyframes: { _ in
-                    KeyframeTrack(\.scale) {
-                        LinearKeyframe(1, duration: 0)
-                        SpringKeyframe(2.1, duration: 0.7, spring: .smooth)
-                    }
-                    KeyframeTrack(\.opacity) {
-                        LinearKeyframe(finishedBatch == nil || reduceMotion ? 0 : 0.7, duration: 0)
-                        LinearKeyframe(0, duration: 0.7)
-                    }
-                }
+                .scaleEffect(ripple.scale)
+                .opacity(ripple.opacity)
             Circle()
                 .fill(solid ? AnyShapeStyle(Theme.chip) : AnyShapeStyle(.regularMaterial))
                 .shadow(color: .black.opacity(0.28), radius: 7, y: 2)
@@ -334,16 +343,22 @@ struct OrbView: View {
                             style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .padding(3)
-                    .animation(.easeOut(duration: 0.3), value: progress)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: progress)
             }
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(symbolColor)
                 .contentTransition(.symbolEffect(.replace.downUp))
-                .symbolEffect(.bounce, value: finishedBatch)
+                .symbolEffect(.bounce, value: reduceMotion ? nil : finishedBatch)
         }
         .frame(width: FanLayout.orbDiameter, height: FanLayout.orbDiameter)
         .scaleEffect(scale)
+        .onChange(of: finishedBatch) { _, batch in
+            guard batch != nil, !reduceMotion else { return }
+            var start = Transaction(); start.disablesAnimations = true
+            withTransaction(start) { ripple = Ripple(scale: 1, opacity: 0.7) }
+            withAnimation(.smooth(duration: 0.7)) { ripple = Ripple(scale: 2.1, opacity: 0) }
+        }
         .keyframeAnimator(initialValue: 0.0, trigger: failedBatch) { orb, shake in
             orb.offset(x: shake)
         } keyframes: { _ in
@@ -360,10 +375,13 @@ struct OrbView: View {
         .animation(reduceMotion ? Theme.fade : .spring(duration: 0.32, bounce: 0.4), value: model.phase)
         .animation(Theme.fade, value: model.mouseInside)
         .help(finishedBatch == nil ? "Ringdrop: drop files here" : "Click to show the results in Finder")
-        .accessibilityLabel("Ringdrop drop target")
     }
 
     private struct Ripple { var scale = 1.0; var opacity = 0.0 }
+    /// Plain state, not a keyframe track: a zero-length keyframe in front of a
+    /// spring gave the spring an infinite start velocity, and AppKit aborted
+    /// on the resulting non-finite transform.
+    @State private var ripple = Ripple()
 
     private var progress: Double? {
         if case .working(let batch) = model.phase { return store.summary(of: batch).progress }
@@ -414,5 +432,33 @@ struct OrbView: View {
         case .choosing: 0.9
         default: model.mouseInside ? 1.06 : 1
         }
+    }
+}
+
+
+/// What right-clicking the orb offers. Built by the controller.
+@MainActor
+struct OrbMenu {
+    var corner: ScreenCorner = .bottomRight
+    var move: @MainActor (ScreenCorner) -> Void = { _ in }
+    var hide: @MainActor () -> Void = {}
+    var openMenu: @MainActor () -> Void = {}
+    var help: @MainActor () -> Void = {}
+
+    @ViewBuilder var items: some View {
+        Button("Choose Files…", action: openMenu)
+        Button("How to Use Ringdrop", action: help)
+        Divider()
+        Menu("Move Circle To") {
+            ForEach(ScreenCorner.allCases) { c in
+                let move = self.move
+                Button { move(c) } label: {
+                    if c == corner { Label(c.title, systemImage: "checkmark") } else { Text(c.title) }
+                }
+            }
+        }
+        Button("Hide Circle", action: hide)
+        Divider()
+        Button("Quit Ringdrop") { NSApp.terminate(nil) }
     }
 }

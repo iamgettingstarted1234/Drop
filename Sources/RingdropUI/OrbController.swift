@@ -27,6 +27,8 @@ final class OrbModel {
     var mouseInside = false
     /// The files were let go on the orb: the choices stay open to be clicked.
     var picking = false
+    /// Nothing to offer because video or audio needs ffmpeg, which is missing.
+    var needsFFmpeg = false
 }
 
 /// Owns the floating orb window and turns drags onto it into jobs.
@@ -36,6 +38,8 @@ public final class OrbController {
     private let store: JobStore
     private let prefs: Preferences
     private let catalog: () -> ActionCatalog
+    /// Opens the welcome window; set by the app.
+    public var showHelp: () -> Void = {}
     private let openMenu: () -> Void
     private var panel: NSPanel?
     private var dropView: DropView?
@@ -107,7 +111,8 @@ public final class OrbController {
         let hosting = FirstMouseHostingView(rootView: OrbRootView(
             model: model, store: store,
             onClick: { [weak self] in self?.orbClicked() },
-            onPick: { [weak self] index in self?.pick(index) }
+            onPick: { [weak self] index in self?.pick(index) },
+            orbMenu: orbMenu()
         ))
         hosting.sizingOptions = []
         hosting.translatesAutoresizingMaskIntoConstraints = true
@@ -147,6 +152,9 @@ public final class OrbController {
         finishTask?.cancel()
         shrinkTask?.cancel()
         model.actions = actions
+        let catalogNow = catalog()
+        model.needsFFmpeg = actions.isEmpty && catalogNow.capabilities.ffmpeg == nil
+            && urls.contains { [.video, .audio].contains(FileKind.of($0)) }
         model.hovered = nil
         model.overOrb = true
         model.dragSummary = Self.summary(urls)
@@ -215,6 +223,7 @@ public final class OrbController {
             return
         }
         let batch = store.submit(action, urls: urls, options: prefs.conversionOptions)
+        Self.announce("Working on it")
         model.picking = false
         model.phase = .working(batch)
         model.revealed = false
@@ -262,12 +271,36 @@ public final class OrbController {
     private func finish(_ batch: UUID) {
         model.phase = .finished(batch)
         let summary = store.summary(of: batch)
+        let caption = OrbRootView.resultCaption(summary)
+        Self.announce([caption.title, caption.detail].filter { !$0.isEmpty }.joined(separator: ". "))
         NSHapticFeedbackManager.defaultPerformer.perform(summary.failed > 0 ? .generic : .levelChange, performanceTime: .now)
         finishTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(summary.failed > 0 ? 6 : 4))
             guard !Task.isCancelled, let self, self.model.phase == .finished(batch) else { return }
             withAnimation(.easeOut(duration: 0.2)) { self.collapse() }
         }
+    }
+
+    private func orbMenu() -> OrbMenu {
+        OrbMenu(
+            corner: prefs.corner,
+            move: { [weak self] corner in self?.prefs.corner = corner; self?.rebuildMenu() },
+            hide: { [weak self] in self?.prefs.showOrb = false },
+            openMenu: { [weak self] in self?.openMenu() },
+            help: { [weak self] in self?.showHelp() }
+        )
+    }
+
+    /// Refreshes the checkmark in the right-click menu after the corner changes.
+    private func rebuildMenu() {
+        guard let hosting = dropView?.subviews.first as? FirstMouseHostingView<OrbRootView> else { return }
+        hosting.rootView.orbMenu = orbMenu()
+    }
+
+    /// Reads a short status aloud to VoiceOver users.
+    static func announce(_ text: String) {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     private func orbClicked() {

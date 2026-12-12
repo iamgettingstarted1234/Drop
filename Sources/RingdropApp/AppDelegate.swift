@@ -43,8 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         orb = OrbController(store: store, prefs: prefs, catalog: { [unowned self] in self.catalog },
                             openMenu: { [unowned self] in self.showPopover() })
+        orb.showHelp = { [unowned self] in self.showWelcome() }
         if prefs.showOrb { orb.show() }
         lastCorner = prefs.corner
+        NSApp.mainMenu = Self.standardMenu()
         prefs.onChange = { [weak self] in self?.preferencesChanged() }
 
         NSApp.servicesProvider = self
@@ -152,4 +154,39 @@ extension AppDelegate: NSWindowDelegate, NSDraggingDestination {
     private static func fileURLs(_ sender: NSDraggingInfo) -> [URL] {
         sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
+}
+
+// MARK: Keyboard shortcuts
+
+extension AppDelegate {
+    /// A menu bar app shows no main menu, but its windows still need Cmd-Q,
+    /// Cmd-W, Cmd-comma and the Edit shortcuts. This menu is never visible.
+    static func standardMenu() -> NSMenu {
+        let main = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) {
+            let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            holder.submenu = menu
+            main.addItem(holder)
+        }
+        submenu("Ringdrop", [
+            NSMenuItem(title: "Settings…", action: #selector(AppDelegate.openSettingsFromMenu), keyEquivalent: ","),
+            NSMenuItem(title: "Quit Ringdrop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"),
+        ])
+        submenu("Edit", [
+            NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"),
+            NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
+            NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+            NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
+            NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
+        ])
+        submenu("Window", [
+            NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
+            NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
+        ])
+        return main
+    }
+
+    @objc func openSettingsFromMenu() { openSettings() }
 }
