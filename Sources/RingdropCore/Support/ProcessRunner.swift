@@ -44,6 +44,18 @@ public enum ProcessRunner {
     }
 }
 
+/// Lets exactly one caller through, from any thread.
+private final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var used = false
+    func claim() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if used { return false }
+        used = true
+        return true
+    }
+}
+
 private final class ProcessBox: @unchecked Sendable {
     private let process = Process()
     private let outPipe = Pipe()
@@ -65,29 +77,29 @@ private final class ProcessBox: @unchecked Sendable {
         process.standardInput = FileHandle.nullDevice
     }
 
+    /// Resumes once the process has exited and both pipes reached end of file,
+    /// so no output is lost or reordered. A helper that inherits the pipes
+    /// (hdiutil does this) gets two seconds before we stop waiting for EOF.
     func start(_ continuation: CheckedContinuation<ProcessOutput, Error>) {
-        outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            self?.appendOut(handle.availableData)
-        }
-        errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            self?.appendErr(handle.availableData)
-        }
-        process.terminationHandler = { [self] process in
-            outPipe.fileHandleForReading.readabilityHandler = nil
-            errPipe.fileHandleForReading.readabilityHandler = nil
-            appendOut(outPipe.fileHandleForReading.readDataToEndOfFile())
-            appendErr(errPipe.fileHandleForReading.readDataToEndOfFile())
-            flushLine()
-            lock.lock()
-            let result = ProcessOutput(status: process.terminationStatus, stdout: stdout, stderr: stderr)
-            let wasCancelled = cancelled
-            lock.unlock()
-            if wasCancelled {
-                continuation.resume(throwing: CancellationError())
-            } else {
-                continuation.resume(returning: result)
+        let eof = DispatchGroup(), exit = DispatchGroup()
+        for (pipe, isOut) in [(outPipe, true), (errPipe, false)] {
+            eof.enter()
+            let done = OnceFlag()
+            pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                    if done.claim() { eof.leave() }
+                } else if isOut {
+                    self?.appendOut(data)
+                } else {
+                    self?.appendErr(data)
+                }
             }
         }
+        exit.enter()
+        process.terminationHandler = { _ in exit.leave() }
+
         lock.lock()
         let alreadyCancelled = cancelled
         lock.unlock()
@@ -99,6 +111,34 @@ private final class ProcessBox: @unchecked Sendable {
             try process.run()
         } catch {
             continuation.resume(throwing: error)
+            return
+        }
+        // cancel() may have run between the check above and run().
+        lock.lock()
+        let cancelledDuringLaunch = cancelled
+        lock.unlock()
+        if cancelledDuringLaunch { process.terminate() }
+
+        DispatchQueue.global(qos: .utility).async { [self] in
+            exit.wait()
+            if eof.wait(timeout: .now() + .seconds(2)) == .timedOut {
+                outPipe.fileHandleForReading.readabilityHandler = nil
+                errPipe.fileHandleForReading.readabilityHandler = nil
+            }
+            finish(continuation)
+        }
+    }
+
+    private func finish(_ continuation: CheckedContinuation<ProcessOutput, Error>) {
+        flushLine()
+        lock.lock()
+        let result = ProcessOutput(status: process.terminationStatus, stdout: stdout, stderr: stderr)
+        let wasCancelled = cancelled
+        lock.unlock()
+        if wasCancelled {
+            continuation.resume(throwing: CancellationError())
+        } else {
+            continuation.resume(returning: result)
         }
     }
 
