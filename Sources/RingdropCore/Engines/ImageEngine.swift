@@ -20,12 +20,18 @@ enum ImageEngine {
             return nil
         }
         let loaded = try load(input)
-        try write(loaded.image, as: format, quality: defaultQuality(format), metadata: metadata(loaded, ctx), to: output, ctx: ctx)
+        let lossless = !(loaded.format?.isLossy ?? true)
+        try write(loaded.image, as: format, quality: defaultQuality(format), metadata: metadata(loaded, ctx), to: output, ctx: ctx, lossless: lossless)
         return loaded.image.hasAlpha && !format.supportsAlpha ? "Transparency filled with white" : nil
     }
 
     static func resize(_ input: URL, maxPixels: Int, ctx: JobContext) throws -> String? {
         let probe = try load(input, maxPixel: maxPixels)
+        let width = probe.properties[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = probe.properties[kCGImagePropertyPixelHeight] as? Int ?? 0
+        if max(width, height) <= maxPixels {
+            throw ConversionError.alreadyOptimal("\(input.lastPathComponent) is already \(max(width, height)) px or smaller")
+        }
         let format = writableFormat(preferring: probe.format, hasAlpha: probe.image.hasAlpha, ctx: ctx)
         let output = ctx.output(for: input, suffix: "\(maxPixels)px", ext: format.fileExtension)
         if try !transcode(input, to: format, quality: defaultQuality(format), maxPixel: maxPixels, ctx: ctx, output: output) {
@@ -82,8 +88,9 @@ enum ImageEngine {
             decoded[side] = made
             return made
         }
+        let kept = metadata(original, ctx)
         func size(_ side: Int, _ quality: Double) throws -> Data {
-            try encode(image(side), as: lossy, quality: quality, metadata: nil)
+            try encode(image(side), as: lossy, quality: quality, metadata: kept)
         }
 
         let floor = 0.7
@@ -125,9 +132,17 @@ enum ImageEngine {
         guard let source = CGImageSourceCreateWithURL(input as CFURL, nil),
               let type = CGImageSourceGetType(source) else { throw ConversionError.cannotRead(input) }
         let output = ctx.output(for: input, suffix: "clean", ext: input.pathExtension)
+        let orientation = ((CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])?[kCGImagePropertyOrientation] as? Int) ?? 1
         if let destination = CGImageDestinationCreateWithURL(output as CFURL, type, 1, nil) {
+            // Keep only the orientation tag: without it portrait photos show sideways.
+            // (kCGImageDestinationOrientation makes the lossless copy fail outright.)
+            let kept = CGImageMetadataCreateMutable()
+            if orientation != 1 {
+                CGImageMetadataSetValueMatchingImageProperty(kept, kCGImagePropertyTIFFDictionary,
+                                                             kCGImagePropertyTIFFOrientation, orientation as CFNumber)
+            }
             let options: [CFString: Any] = [
-                kCGImageDestinationMetadata: CGImageMetadataCreateMutable(),
+                kCGImageDestinationMetadata: kept,
                 kCGImageDestinationMergeMetadata: false,
                 kCGImageMetadataShouldExcludeGPS: true,
                 kCGImageMetadataShouldExcludeXMP: true,
@@ -142,8 +157,10 @@ enum ImageEngine {
         let loaded = try load(input)
         let format = writableFormat(preferring: loaded.format, hasAlpha: loaded.image.hasAlpha, ctx: ctx)
         try? FileManager.default.removeItem(at: output)
-        try write(loaded.image, as: format, quality: 0.95, metadata: nil, to: output, ctx: ctx)
-        return "Metadata removed"
+        let target = format.fileExtension == input.pathExtension.lowercased()
+            ? output : ctx.output(for: input, suffix: "clean", ext: format.fileExtension)
+        try write(loaded.image, as: format, quality: 0.95, metadata: nil, to: target, ctx: ctx, lossless: !(loaded.format?.isLossy ?? true))
+        return target == output ? "Metadata removed" : "Metadata removed, saved as \(format.title)"
     }
 
     static func removeBackground(_ input: URL, ctx: JobContext) throws -> String? {
@@ -203,7 +220,7 @@ enum ImageEngine {
         return data as Data
     }
 
-    static func write(_ image: CGImage, as format: ImageFormat, quality: Double?, metadata: [CFString: Any]?, to url: URL, ctx: JobContext) throws {
+    static func write(_ image: CGImage, as format: ImageFormat, quality: Double?, metadata: [CFString: Any]?, to url: URL, ctx: JobContext, lossless: Bool = false) throws {
         if ctx.capabilities.writableImageTypes.contains(format.utType.identifier) {
             try encode(image, as: format, quality: quality, metadata: metadata).write(to: url)
             return
@@ -215,9 +232,11 @@ enum ImageEngine {
         let q = String(Int((quality ?? 0.85) * 100))
         let result: ProcessOutput?
         if let cwebp = ctx.capabilities.cwebp {
-            result = ProcessRunner.runSync(cwebp, ["-quiet", "-q", q, png.path, "-o", url.path])
+            let mode = lossless ? ["-lossless", "-exact"] : ["-q", q, "-sharp_yuv"]
+            result = ProcessRunner.runSync(cwebp, ["-quiet", "-metadata", "icc"] + mode + [png.path, "-o", url.path])
         } else if let ffmpeg = ctx.capabilities.ffmpeg, ffmpeg.has("libwebp") {
-            result = ProcessRunner.runSync(ffmpeg.ffmpeg, ["-hide_banner", "-y", "-loglevel", "error", "-i", png.path, "-c:v", "libwebp", "-quality", q, url.path])
+            let mode = lossless ? ["-lossless", "1"] : ["-quality", q]
+            result = ProcessRunner.runSync(ffmpeg.ffmpeg, ["-hide_banner", "-y", "-loglevel", "error", "-i", png.path, "-c:v", "libwebp"] + mode + [url.path])
         } else {
             throw ConversionError.toolMissing("webp")
         }
@@ -229,7 +248,8 @@ enum ImageEngine {
     private static func flattened(_ image: CGImage) throws -> CGImage {
         guard let context = CGContext(
             data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            space: (image.colorSpace?.model == .rgb ? image.colorSpace : nil) ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ) else { throw ConversionError.failed("Out of memory") }
         let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         context.setFillColor(CGColor(gray: 1, alpha: 1))

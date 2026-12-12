@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import PDFKit
 import Testing
 @testable import RingdropCore
@@ -68,6 +69,47 @@ struct CatalogTests {
 
 @Suite("Images")
 struct ImageTests {
+    @Test func strippingKeepsOrientation() async throws {
+        let f = try Fixtures()
+        let upright = try f.photo("portrait.jpg", width: 800, height: 600, gps: true)
+        // Re-tag the photo as "rotate 90° on display", like a portrait iPhone shot.
+        let source = CGImageSourceCreateWithURL(upright as CFURL, nil)!
+        let tagged = f.dir.appendingPathComponent("tagged.jpg")
+        let destination = CGImageDestinationCreateWithURL(tagged as CFURL, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImageFromSource(destination, source, 0, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        CGImageDestinationFinalize(destination)
+
+        let result = try await f.run("image.clean", [tagged])
+        let out = CGImageSourceCreateWithURL(result.outputs[0] as CFURL, nil)!
+        let props = CGImageSourceCopyPropertiesAtIndex(out, 0, nil) as! [CFString: Any]
+        #expect(props[kCGImagePropertyOrientation] as? Int == 6)
+        #expect(props[kCGImagePropertyGPSDictionary] == nil)
+    }
+
+    @Test func resizeSkipsSmallImages() async throws {
+        let f = try Fixtures()
+        let small = try f.photo("small.jpg", width: 900, height: 600)
+        await #expect(throws: ConversionError.self) { try await f.run("image.max-2048", [small]) }
+    }
+
+    @Test func webpKeepsColourProfile() async throws {
+        let f = try Fixtures()
+        guard Fixtures.capabilities.cwebp != nil else { return }
+        let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+        let context = CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: p3, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(CGColor(colorSpace: p3, components: [1, 0.2, 0.1, 1])!)
+        context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        let photo = f.dir.appendingPathComponent("p3.png")
+        let destination = CGImageDestinationCreateWithURL(photo as CFURL, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        CGImageDestinationFinalize(destination)
+        let result = try await f.run("image.webp", [photo])
+        let out = CGImageSourceCreateWithURL(result.outputs[0] as CFURL, nil)!
+        let props = CGImageSourceCopyPropertiesAtIndex(out, 0, nil) as! [CFString: Any]
+        #expect((props[kCGImagePropertyProfileName] as? String)?.contains("P3") == true)
+    }
+
     @Test func convertsToEveryWritableFormat() async throws {
         let f = try Fixtures()
         let photo = try f.photo(width: 800, height: 600)
