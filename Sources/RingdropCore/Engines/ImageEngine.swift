@@ -69,51 +69,96 @@ enum ImageEngine {
     /// the largest size that fits at a quality that still looks clean (70%), then
     /// the highest quality that fits at that size. Full resolution is kept
     /// whenever the budget allows it.
+    ///
+    /// One small trial encode predicts the size that fits (JPEG and HEIC bytes
+    /// grow roughly with pixel count), so only a handful of encodes run, mostly
+    /// at the final size rather than at full resolution.
     static func shrink(_ input: URL, under bytes: Int, ctx: JobContext) throws -> String? {
-        let original = try load(input)
-        let lossy: ImageFormat = (original.format == .heic) ? .heic : .jpeg
+        guard let source = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
+            throw ConversionError.cannotRead(input)
+        }
+        let properties = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
+        let type = (CGImageSourceGetType(source) as String?).flatMap { UTType($0) }
+        let sourceFormat = type.flatMap { t in ImageFormat.allCases.first { $0.utType == t } }
+        let lossy: ImageFormat = (sourceFormat == .heic) ? .heic : .jpeg
         let suffix = ByteFormat.suffix(bytes)
 
-        if input.fileSize <= Int64(bytes), original.format == lossy {
+        if input.fileSize <= Int64(bytes), sourceFormat == lossy {
             let output = ctx.output(for: input, suffix: suffix, ext: lossy.fileExtension)
             try FileManager.default.copyItem(at: input, to: output)
             return "Already under \(ByteFormat.target(bytes)); copied as is"
         }
 
-        let longest = max(original.image.width, original.image.height)
-        var decoded: [Int: CGImage] = [longest: original.image]
+        let longest = max(properties[kCGImagePropertyPixelWidth] as? Int ?? 0, properties[kCGImagePropertyPixelHeight] as? Int ?? 0)
+        guard longest > 0 else { throw ConversionError.cannotRead(input) }
+        // Decoding a big photo is the slow part, so decode once at a base size and
+        // resample trial sizes from it; only a size above the base decodes again.
+        var decoded: [Int: CGImage] = [:]
+        var base: CGImage?
         func image(_ side: Int) throws -> CGImage {
             if let cached = decoded[side] { return cached }
-            let made = try load(input, maxPixel: side).image
+            let made: CGImage
+            if let base, side < max(base.width, base.height) {
+                made = try resampled(base, longest: side)
+            } else {
+                made = try load(input, maxPixel: side).image
+            }
             decoded[side] = made
             return made
         }
-        let kept = metadata(original, ctx)
+        let kept = metadata(Loaded(image: try image(min(longest, 768)), properties: properties, format: sourceFormat), ctx)
         func size(_ side: Int, _ quality: Double) throws -> Data {
             try Task.checkCancellation()
             return try encode(image(side), as: lossy, quality: quality, metadata: kept)
         }
-
-        let floor = 0.7
-        var side = longest
-        if try size(longest, floor).count > bytes {
-            var low = 32, high = longest
-            guard try size(low, floor).count <= bytes else {
-                throw ConversionError.targetUnreachable("\(ByteFormat.target(bytes)) is too small for \(input.lastPathComponent)")
-            }
-            for step in 0..<9 where high - low > 8 {
-                ctx.progress(Double(step) / 18)
-                let mid = (low + high) / 2
-                if try size(mid, floor).count <= bytes { low = mid } else { high = mid }
-            }
-            side = low
+        /// The side that should give `target` bytes, from a measurement at `side`.
+        func predict(from side: Int, measured: Int, target: Double) -> Int {
+            Int(Double(side) * pow(target / Double(max(1, measured)), 1 / 1.8))
         }
 
-        var best = try size(side, floor)
+        let floor = 0.7
+        let proxy = min(longest, 768)
+        var side = min(longest, max(32, predict(from: proxy, measured: try size(proxy, floor).count, target: Double(bytes) * 0.97)))
+        let baseSide = min(longest, max(1024, side * 3 / 2))
+        base = try image(baseSide)
+        var fits: (side: Int, data: Data)?
+        var tooBig: Int?
+        for step in 0..<6 {
+            ctx.progress(Double(step) / 12)
+            let data = try size(side, floor)
+            var next: Int
+            if data.count <= bytes {
+                if side > (fits?.side ?? 0) { fits = (side, data) }
+                if side == longest { break }
+                if let tooBig { next = (side + tooBig) / 2 } else {
+                    next = min(longest, max(side + 1, predict(from: side, measured: data.count, target: Double(bytes) * 0.99)))
+                }
+            } else {
+                tooBig = min(tooBig ?? .max, side)
+                if let fits { next = (side + fits.side) / 2 } else {
+                    next = min(side - max(4, side / 25), predict(from: side, measured: data.count, target: Double(bytes) * 0.96))
+                }
+            }
+            // Close enough: within 2% (or 8 px) of the largest size that fits.
+            if let fits, let tooBig, tooBig - fits.side <= max(8, fits.side / 50) { break }
+            next = max(32, next)
+            if next == side { break }
+            side = next
+        }
+        if fits == nil {
+            let tiny = try size(32, floor)
+            guard tiny.count <= bytes else {
+                throw ConversionError.targetUnreachable("\(ByteFormat.target(bytes)) is too small for \(input.lastPathComponent)")
+            }
+            fits = (32, tiny)
+        }
+        side = fits!.side
+
+        var best = fits!.data
         var bestQuality = floor
         var low = floor, high = 0.95
-        for step in 0..<6 {
-            ctx.progress(0.5 + Double(step) / 12)
+        for step in 0..<4 {
+            ctx.progress(0.6 + Double(step) / 10)
             let mid = (low + high) / 2
             let data = try size(side, mid)
             if data.count <= bytes { best = data; bestQuality = mid; low = mid } else { high = mid }
@@ -124,7 +169,7 @@ enum ImageEngine {
         let final = try image(side)
         var note = "\(final.width)×\(final.height) at \(Int((bestQuality * 100).rounded()))% quality"
         if side == longest { note += ", full resolution" }
-        if original.format != lossy { note += ", saved as \(lossy.title)" }
+        if sourceFormat != lossy { note += ", saved as \(lossy.title)" }
         return note
     }
 
@@ -244,6 +289,22 @@ enum ImageEngine {
         guard result?.status == 0, FileManager.default.fileExists(atPath: url.path) else {
             throw ConversionError.failed("WebP encoding failed")
         }
+    }
+
+    /// High-quality downscale of an already decoded image.
+    static func resampled(_ image: CGImage, longest side: Int) throws -> CGImage {
+        let scale = Double(side) / Double(max(image.width, image.height))
+        let width = max(1, Int((Double(image.width) * scale).rounded()))
+        let height = max(1, Int((Double(image.height) * scale).rounded()))
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: image.bitsPerComponent, bytesPerRow: 0,
+            space: (image.colorSpace?.model == .rgb ? image.colorSpace : nil) ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: image.hasAlpha ? CGImageAlphaInfo.premultipliedLast.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { throw ConversionError.failed("Out of memory") }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let result = context.makeImage() else { throw ConversionError.failed("Resize failed") }
+        return result
     }
 
     private static func flattened(_ image: CGImage) throws -> CGImage {
