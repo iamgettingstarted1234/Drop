@@ -118,8 +118,14 @@ enum ArchiveEngine {
     /// archive cannot plant a link to, say, ~/.ssh next to the user's files.
     static func rejectEscapingLinks(in root: URL) throws {
         let fm = FileManager.default
-        let base = root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.isSymbolicLinkKey]) else { return }
+        // Several top-level items move out together, so links between them are
+        // fine. A single item moves out alone (see extract), so its links must
+        // stay inside that item, not merely inside root.
+        let tops = ((try? fm.contentsOfDirectory(atPath: root.path)) ?? [])
+            .filter { $0 != "__MACOSX" && $0 != ".DS_Store" }
+        let base = tops.count == 1 ? rootPath + tops[0] + "/" : rootPath
         for case let item as URL in walker {
             guard (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true,
                   let destination = try? fm.destinationOfSymbolicLink(atPath: item.path) else { continue }

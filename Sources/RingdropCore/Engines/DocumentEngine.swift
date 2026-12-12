@@ -31,6 +31,16 @@ enum DocumentEngine {
             try html.write(to: source, atomically: false, encoding: .utf8)
         }
 
+        // HTML with no charset is read as Latin-1 by textutil. If the bytes are
+        // valid UTF-8, say so explicitly in a copy.
+        if ["html", "htm"].contains(source.pathExtension.lowercased()),
+           let data = try? Data(contentsOf: source), let text = String(data: data, encoding: .utf8),
+           !text.lowercased().contains("charset") {
+            let copy = ctx.temporaryURL(ext: "html")
+            try ("<meta charset=\"utf-8\">\n" + text).write(to: copy, atomically: false, encoding: .utf8)
+            source = copy
+        }
+
         if format == .pdf {
             let rtf = try await textutilData(source, to: "rtf")
             let attributed = try NSAttributedString(data: rtf, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)

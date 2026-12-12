@@ -7,14 +7,23 @@ import Quartz
 
 /// PDF work on PDFKit and Core Graphics. Page rendering runs on every core.
 enum PDFEngine {
+    /// Opens a PDF for any operation. A locked PDF is refused here, once, so no
+    /// operation can write its pages out without the password.
+    static func open(_ input: URL) throws -> PDFDocument {
+        guard let document = PDFDocument(url: input) else { throw ConversionError.cannotRead(input) }
+        if document.isLocked {
+            throw ConversionError.failed("\(input.lastPathComponent) is locked with a password. Open it in Preview, unlock it, then try again.")
+        }
+        return document
+    }
+
     // MARK: Compress
 
     /// PDFs with a text layer keep their text and vector art untouched; only the
     /// embedded pictures are recompressed. Scans (pages that are just images) are
     /// re-rendered as JPEG pages. If the result is not smaller, nothing is written.
     static func compress(_ input: URL, level: PDFCompression, ctx: JobContext) throws -> String? {
-        guard let document = PDFDocument(url: input) else { throw ConversionError.cannotRead(input) }
-        if document.isLocked { throw ConversionError.failed("\(input.lastPathComponent) is password-protected") }
+        let document = try open(input)
         let staging = ctx.temporaryURL(ext: "pdf")
         let note: String
 
@@ -102,7 +111,7 @@ enum PDFEngine {
 
     /// Uses the PDF's text layer; pages without one (scans) go through on-device OCR.
     static func toText(_ input: URL, ctx: JobContext) throws -> String? {
-        guard let document = PDFDocument(url: input) else { throw ConversionError.cannotRead(input) }
+        let document = try open(input)
         let cgDocument = CGPDFDocument(input as CFURL)
         var parts: [String] = []
         var ocrPages = 0
@@ -124,7 +133,7 @@ enum PDFEngine {
     // MARK: Structure
 
     static func split(_ input: URL, ctx: JobContext) throws -> String? {
-        guard let document = PDFDocument(url: input) else { throw ConversionError.cannotRead(input) }
+        let document = try open(input)
         guard document.pageCount > 1 else { throw ConversionError.alreadyOptimal("The PDF has only one page") }
         let folder = ctx.output(for: input, suffix: "pages", ext: "")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -144,7 +153,7 @@ enum PDFEngine {
     }
 
     static func rotate(_ input: URL, ctx: JobContext) throws -> String? {
-        guard let document = PDFDocument(url: input) else { throw ConversionError.cannotRead(input) }
+        let document = try open(input)
         for index in 0..<document.pageCount {
             if let page = document.page(at: index) { page.rotation = (page.rotation + 90) % 360 }
         }
@@ -156,7 +165,7 @@ enum PDFEngine {
 
     static func protect(_ input: URL, password: String, ctx: JobContext) throws -> String? {
         guard !password.isEmpty else { throw ConversionError.failed("Password is empty") }
-        guard let document = PDFDocument(url: input) else { throw ConversionError.cannotRead(input) }
+        let document = try open(input)
         let options: [PDFDocumentWriteOption: Any] = [.userPasswordOption: password, .ownerPasswordOption: password]
         guard document.write(to: ctx.output(for: input, suffix: "protected", ext: "pdf"), withOptions: options) else {
             throw ConversionError.failed("Could not write PDF")
@@ -170,7 +179,7 @@ enum PDFEngine {
         for (number, input) in inputs.enumerated() {
             ctx.progress(Double(number) / Double(inputs.count))
             if FileKind.of(input) == .pdf {
-                guard let document = PDFDocument(url: input) else { throw ConversionError.cannotRead(input) }
+                let document = try open(input)
                 for index in 0..<document.pageCount {
                     if let page = document.page(at: index)?.copy() as? PDFPage {
                         result.insert(page, at: result.pageCount)
@@ -202,7 +211,9 @@ enum PDFEngine {
     /// CGPDFDocument because page drawing is not safe to share across threads.
     static func renderAll(_ input: URL, dpi: CGFloat, ctx: JobContext, encode: @Sendable (CGImage) throws -> Data) throws -> [RenderedPage] {
         guard let document = CGPDFDocument(input as CFURL) else { throw ConversionError.cannotRead(input) }
-        if document.isEncrypted && !document.isUnlocked { throw ConversionError.failed("\(input.lastPathComponent) is password-protected") }
+        if document.isEncrypted && !document.isUnlocked {
+            throw ConversionError.failed("\(input.lastPathComponent) is locked with a password. Open it in Preview, unlock it, then try again.")
+        }
         let count = document.numberOfPages
         guard count > 0 else { throw ConversionError.cannotRead(input) }
         let storage = PageStorage(count: count)
