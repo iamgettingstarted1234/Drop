@@ -83,38 +83,54 @@ func doctor(_ caps: Capabilities) {
     if caps.ffmpeg == nil { print("\nVideo and audio need ffmpeg:  brew install ffmpeg") }
 }
 
-/// Runs jobs with a fixed number in flight and prints one line per result.
+func report(_ label: String, _ result: Result<ConversionResult, Error>, failures: inout Int32) {
+    switch result {
+    case .success(let r):
+        let outputs = r.outputs.map(\.lastPathComponent).joined(separator: ", ")
+        var line = "✓ \(label) → \(outputs)  \(ByteFormat.string(r.inputBytes)) → \(ByteFormat.string(r.outputBytes))"
+        if r.savings > 0.005 { line += " (−\(Int((r.savings * 100).rounded()))%)" }
+        line += String(format: "  %.1fs", r.elapsed)
+        if let note = r.note { line += "  · \(note)" }
+        print(line)
+    case .failure(let error as ConversionError) where error.isInformational:
+        print("· \(label): \(error.localizedDescription)")
+    case .failure(let error):
+        failures += 1
+        FileHandle.standardError.write(Data("✗ \(label): \(error.localizedDescription)\n".utf8))
+    }
+    fflush(stdout)
+}
+
+/// Caps how many conversions run at once.
+actor Gate {
+    private var free: Int
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    init(_ limit: Int) { free = limit }
+    func enter() async {
+        if free > 0 { free -= 1; return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+    func leave() {
+        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
+    }
+}
+
+/// Runs every job with at most `jobs` in flight and prints one line per result.
 func run(_ action: Action, files: [URL], options: ConversionOptions, jobs: Int, converter: Converter) async -> Int32 {
-    let batches = Converter.jobs(for: action, inputs: files)
+    let gate = Gate(jobs)
     var failures: Int32 = 0
     await withTaskGroup(of: (String, Result<ConversionResult, Error>).self) { group in
-        var pending = batches.makeIterator()
-        func startNext() -> Bool {
-            guard let inputs = pending.next() else { return false }
+        for inputs in Converter.jobs(for: action, inputs: files) {
             group.addTask {
                 let label = inputs.count == 1 ? inputs[0].lastPathComponent : "\(inputs.count) files"
+                await gate.enter()
+                defer { Task { await gate.leave() } }
                 do { return (label, .success(try await converter.run(action, inputs: inputs, options: options))) }
                 catch { return (label, .failure(error)) }
             }
-            return true
         }
-        for _ in 0..<jobs { if !startNext() { break } }
         for await (label, result) in group {
-            switch result {
-            case .success(let r):
-                let outputs = r.outputs.map(\.lastPathComponent).joined(separator: ", ")
-                var line = "✓ \(label) → \(outputs)  \(ByteFormat.string(r.inputBytes)) → \(ByteFormat.string(r.outputBytes))"
-                if r.savings > 0.005 { line += " (−\(Int((r.savings * 100).rounded()))%)" }
-                line += String(format: "  %.1fs", r.elapsed)
-                if let note = r.note { line += "  · \(note)" }
-                print(line)
-            case .failure(let error as ConversionError) where error.isInformational:
-                print("· \(label): \(error.localizedDescription)")
-            case .failure(let error):
-                failures += 1
-                FileHandle.standardError.write(Data("✗ \(label): \(error.localizedDescription)\n".utf8))
-            }
-            _ = startNext()
+            report(label, result, failures: &failures)
         }
     }
     return failures > 0 ? 1 : 0
@@ -150,6 +166,7 @@ do {
         }
         let code = await run(action, files: parsed.files, options: parsed.options, jobs: parsed.jobs,
                              converter: Converter(capabilities: capabilities))
+        fflush(stdout)
         exit(code)
     default:
         let parsed = try parseOptions(arguments)
